@@ -26,6 +26,8 @@ type Update = { id: string; title: string; body: string | null; at: string };
 const NOTICE_PREFIX = "[Automatic notice";
 const ALERT_SOURCES = new Set(["build-crew"]);
 const SEEN_KEY = "jarvis.alerts.seenUntil";
+/** The call ends by itself after this much quiet from both sides. */
+const IDLE_END_MS = 15000;
 
 type Act = Snapshot["activity"][number];
 const toUpdate = (a: Act): Update => ({ id: a.id, title: a.title, body: a.body, at: a.created_at });
@@ -65,6 +67,10 @@ function chime() {
   }
 }
 
+function markActive(ref: { current: number }) {
+  ref.current = Date.now();
+}
+
 async function act(body: Record<string, unknown>): Promise<string> {
   try {
     const res = await fetch("/api/voice/action", {
@@ -96,6 +102,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const [pending, setPending] = useState<Update[]>([]);
   const pendingRef = useRef<Update[]>([]);
   const seenRef = useRef<Set<string> | null>(null);
+  const lastActiveRef = useRef(0);
 
   // Tools read the latest data through refs so a running call never sees stale state.
   const stateRef = useRef(state);
@@ -107,6 +114,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
 
   const conv = useConversation({
     onMessage: (m) => {
+      markActive(lastActiveRef);
       const role = (m as { role?: string }).role === "user" || m.source === "user" ? "user" : "agent";
       if (!m.message?.trim() || m.message.startsWith(NOTICE_PREFIX)) return;
       setLines((prev) => [...prev.slice(-1), { role, text: m.message, id: m.event_id ?? Date.now() }]);
@@ -114,6 +122,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     onError: (message) => setError(typeof message === "string" ? message : "Voice link error"),
     onConnect: () => {
       void act({ type: "status", status: "busy" });
+      markActive(lastActiveRef);
       // Updates that arrived while Jarvis was idle: he opens with them.
       if (pendingRef.current.length) {
         const updates = pendingRef.current;
@@ -172,6 +181,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const clientTools = useMemo(
     () => ({
       get_dashboard: () => {
+        markActive(lastActiveRef);
         const s = stateRef.current;
         return JSON.stringify({
           cards: s.cards.map((c) => ({
@@ -294,13 +304,25 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     if (!live) return;
     let raf = 0;
     const tick = () => {
-      const level = Math.min(1, (isSpeaking ? conv.getOutputVolume() : conv.getInputVolume()) * 2.2);
+      const raw = isSpeaking ? conv.getOutputVolume() : conv.getInputVolume();
+      if (isSpeaking || raw > 0.08) markActive(lastActiveRef);
+      const level = Math.min(1, raw * 2.2);
       ringRef.current?.style.setProperty("--lvl", level.toFixed(3));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [live, isSpeaking, conv]);
+
+  // The conversation is over when nobody has spoken for a while: end the call so he doesn't have to.
+  useEffect(() => {
+    if (!live) return;
+    markActive(lastActiveRef);
+    const id = setInterval(() => {
+      if (Date.now() - lastActiveRef.current > IDLE_END_MS) conv.endSession();
+    }, 1000);
+    return () => clearInterval(id);
+  }, [live, conv]);
 
   const waiting = !live && pending.length > 0;
   const label = busy
