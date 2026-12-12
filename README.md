@@ -66,7 +66,7 @@ Card `data` fields the UI understands: `value` (number, counts up on change), `u
 ## Going live (needs your accounts — not done yet)
 
 1. Create a Supabase project (free tier) named `dashboard`.
-2. Review and apply `supabase/migrations/20261212000000_dashboard.sql` (SQL editor, `supabase db push`, or the Supabase MCP server in Claude Code). Then:
+2. Review and apply `supabase/migrations/ (both files, in order)` (SQL editor, `supabase db push`, or the Supabase MCP server in Claude Code). Then:
    ```sql
    insert into public.dashboard_owner (email) values ('<your email>');
    ```
