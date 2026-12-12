@@ -10,9 +10,12 @@ export const metadata: Metadata = {
   title: "Mission Control · Work Dashboard",
   description: "Dallin's live work dashboard",
   robots: { index: false, follow: false },
+  applicationName: "Mission Control",
+  appleWebApp: { capable: true, title: "Mission Control", statusBarStyle: "black-translucent" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#05070D", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#05070D", colorScheme: "dark", viewportFit: "cover" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

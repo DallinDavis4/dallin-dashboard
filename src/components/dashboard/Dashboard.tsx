@@ -8,6 +8,7 @@ import { CommsFeed } from "./CommsFeed";
 import { SectionRail } from "./SectionRail";
 import { Starfield } from "./Starfield";
 import { StatusBar } from "./StatusBar";
+import { VoiceDock } from "@/components/voice/VoiceDock";
 
 const STATUS_ORDER: Record<string, number> = { alert: 0, attention: 1, active: 2, ok: 3, idle: 4, done: 5 };
 
@@ -42,7 +43,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
   return (
     <>
       <Starfield />
-      <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-4 p-4 lg:p-5">
+      <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-4 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:p-5 xl:pb-5">
         <StatusBar agents={state.agents} link={link} lastSync={lastSync} mode={mode} />
         <div className="grid flex-1 grid-cols-1 xl:min-h-0 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr_340px]">
           <div className="order-2 flex flex-col md:order-none [&>nav]:flex-1">
@@ -76,6 +77,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
           </div>
         </div>
       </div>
+      <VoiceDock state={state} onShowSection={setSection} />
     </>
   );
 }
