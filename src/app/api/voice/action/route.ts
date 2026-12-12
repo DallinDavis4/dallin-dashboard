@@ -1,6 +1,9 @@
 import { connection, NextResponse } from "next/server";
 import { postActivity, recordMetric, setAgentStatus, upsertCard } from "@/lib/agents/actions";
+import { z } from "zod";
 import { ingestBody } from "@/lib/agents/schemas";
+import { sendBuildRequest, shipBuild } from "@/lib/build-crew";
+import { GitHubError, hasGitHub } from "@/lib/github";
 import { NotAllowedError, requireOwner } from "@/lib/snapshot";
 import type { AgentRecord } from "@/lib/types";
 
@@ -35,6 +38,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
   }
+  const build = buildBody.safeParse(json);
+  if (build.success) return handleBuild(build.data);
+
   const parsed = ingestBody.safeParse(json);
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid input", issues: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) }, { status: 400 });
@@ -61,5 +67,29 @@ export async function POST(req: Request) {
   } catch (e) {
     console.error("[voice/action]", e);
     return NextResponse.json({ error: "internal error" }, { status: 500 });
+  }
+}
+
+/** Build crew actions: only from the owner's voice session, never from agent tokens. */
+const buildBody = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("build_request"), title: z.string().trim().min(3).max(120), details: z.string().trim().min(3).max(4000) }),
+  z.object({ type: z.literal("ship_build"), issue: z.coerce.number().int().positive() }),
+]);
+
+async function handleBuild(b: z.infer<typeof buildBody>) {
+  if (!hasGitHub()) {
+    return NextResponse.json({ error: "The build crew isn't connected yet (GITHUB_TOKEN missing in Vercel)." }, { status: 503 });
+  }
+  try {
+    if (b.type === "build_request") {
+      const r = await sendBuildRequest(b.title, b.details);
+      return NextResponse.json({ ok: true, message: `Sent to the build crew as build number ${r.issue}. A preview usually takes 5 to 15 minutes.` });
+    }
+    const r = await shipBuild(b.issue);
+    return NextResponse.json({ ok: r.shipped, message: r.shipped ? `Build ${b.issue} is merged and deploying; live in about a minute.` : r.reason });
+  } catch (e) {
+    console.error("[voice/action build]", e);
+    const msg = e instanceof GitHubError && (e.status === 401 || e.status === 403) ? "GitHub refused the request; the GITHUB_TOKEN may lack permission." : "internal error";
+    return NextResponse.json({ error: msg }, { status: 502 });
   }
 }

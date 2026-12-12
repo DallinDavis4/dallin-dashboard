@@ -1,0 +1,138 @@
+# Build crew: Jarvis files a GitHub issue labeled "change-request"; this runs
+# Claude Code on it, pushes branch build/issue-<n> (Vercel builds a preview),
+# and reports back to the dashboard. Nothing reaches main until Dallin says
+# "ship it" to Jarvis, which merges the branch.
+#
+# Secrets (GitHub > Settings > Secrets and variables > Actions):
+#   CLAUDE_CODE_OAUTH_TOKEN  from `claude setup-token` (uses the Claude subscription)
+#   DASHBOARD_TOKEN          from the dashboard's Tokens page, agent "build-crew"
+name: Build crew
+
+on:
+  issues:
+    types: [opened, labeled]
+
+concurrency:
+  group: build-crew-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Only the repo owner's own change requests (Jarvis files them with the owner's token).
+    if: >-
+      github.event.issue.user.login == github.repository_owner &&
+      contains(github.event.issue.labels.*.name, 'change-request') &&
+      (github.event.action == 'opened' || github.event.label.name == 'change-request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      issues: write
+      id-token: write
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+      BRANCH: build/issue-${{ github.event.issue.number }}
+      DASHBOARD_URL: https://dallin-dashboard.vercel.app
+      PREVIEW_URL: https://dallin-dashboard-git-build-issue-${{ github.event.issue.number }}-dallin-personal.vercel.app
+      SUMMARY_FILE: BUILD_SUMMARY.md
+    steps:
+      - name: Tell the dashboard the build started
+        env:
+          TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          jq -n --arg k "build-$ISSUE" '{type:"card", key:$k, status:"active", body:"The build crew is working on it. A preview usually takes 5 to 15 minutes.", data:{progress:0.5}}' \
+            | curl -sS --fail-with-body -X POST "$DASHBOARD_URL/api/ingest" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data @- || true
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: git checkout -B "$BRANCH"
+
+      - name: Claude builds the change
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            You are the build crew for Dallin's live work dashboard. Read CLAUDE.md and AGENTS.md first.
+
+            Dallin asked for this by voice (transcribed, so allow for mis-hearings):
+            Title: ${{ github.event.issue.title }}
+            Details:
+            ${{ github.event.issue.body }}
+
+            Do the work in this checkout. You are already on branch build/issue-${{ github.event.issue.number }}.
+            - Make the smallest complete change that does what he asked, in the dashboard's existing style.
+            - Run `npm run typecheck`, `npm run lint` and `npm run build`, and fix anything you broke.
+            - Do not commit or push; the workflow does that after checking the build.
+            - Finally write BUILD_SUMMARY.md in the repo root: two to four plain sentences for Dallin saying
+              what changed and anything he needs to do. It is read aloud, so no markdown, code or file paths.
+            - If the request is too unclear to build sensibly, change no code and write BUILD_SUMMARY.md
+              starting with "QUESTION:" followed by the one question you need answered.
+            - If it needs a database change, write the migration under supabase/migrations but say in the
+              summary that it must be applied before shipping.
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm run typecheck),Bash(npm run lint),Bash(npm run build),Bash(npm install:*),Bash(npx tsc:*),Bash(npx eslint:*),Bash(git status:*),Bash(git diff:*),Bash(ls:*)"
+
+      - name: Read summary
+        id: summary
+        run: |
+          if [ -f "$SUMMARY_FILE" ]; then text=$(head -c 1500 "$SUMMARY_FILE"); rm -f "$SUMMARY_FILE"; else text="The build crew finished without a summary."; fi
+          { echo "text<<__EOF__"; echo "$text"; echo "__EOF__"; } >> "$GITHUB_OUTPUT"
+          if printf '%s' "$text" | grep -q '^QUESTION:'; then echo "question=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Verify the build
+        if: steps.summary.outputs.question != 'true'
+        run: npm run typecheck && npm run lint && npm run build
+
+      - name: Push the preview branch
+        id: push
+        if: steps.summary.outputs.question != 'true'
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add -A
+          if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git commit -q -m "Build crew: $TITLE" -m "Closes #$ISSUE"
+          git push -f origin "$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report back
+        if: always()
+        env:
+          TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUMMARY: ${{ steps.summary.outputs.text }}
+          QUESTION: ${{ steps.summary.outputs.question }}
+          CHANGED: ${{ steps.push.outputs.changed }}
+          OUTCOME: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          post() { curl -sS --fail-with-body -X POST "$DASHBOARD_URL/api/ingest" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data @- || true; }
+          if [ "$QUESTION" = "true" ]; then
+            status=attention; kind=alert; title="Build crew has a question (build $ISSUE)"; body="${SUMMARY#QUESTION: }"; link="$RUN_URL"; progress=0.25
+          elif [ "$OUTCOME" = "success" ] && [ "$CHANGED" = "true" ]; then
+            status=attention; kind=done; title="Preview ready: build $ISSUE"; body="$SUMMARY Say ship it to Jarvis to make it live."; link="$PREVIEW_URL"; progress=0.75
+          elif [ "$OUTCOME" = "success" ]; then
+            status=attention; kind=alert; title="Build $ISSUE made no changes"; body="$SUMMARY"; link="$RUN_URL"; progress=0.25
+          else
+            status=alert; kind=alert; title="Build $ISSUE failed"; body="The build crew couldn't finish this one. Nothing changed on the live dashboard."; link="$RUN_URL"; progress=0.25
+          fi
+          jq -n --arg k "build-$ISSUE" --arg s "$status" --arg b "$body" --argjson p "$progress" '{type:"card", key:$k, status:$s, body:$b, data:{progress:$p}}' | post
+          jq -n --arg k "build-$ISSUE" --arg kind "$kind" --arg t "$title" --arg b "$body" --arg l "$link" '{type:"activity", kind:$kind, title:$t, body:$b, link:$l, card_key:$k, source:"build-crew"}' | post
+          gh issue comment "$ISSUE" --body "$title
+
+          $body
+
+          Preview: $PREVIEW_URL · Run: $RUN_URL" || true

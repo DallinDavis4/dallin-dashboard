@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, LayoutGrid, LogOut } from "lucide-react";
+import { Bot, LayoutGrid, LogOut, KeyRound } from "lucide-react";
 import type { AgentPublic, Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ago, statusColor } from "./format";
@@ -82,7 +82,10 @@ export function SectionRail({
       </div>
 
       {canSignOut && (
-        <form action="/auth/signout" method="post" className="mt-auto">
+        <form action="/auth/signout" method="post" className="mt-auto flex items-center gap-5">
+          <a href="/settings" className="flex items-center gap-2 text-xs text-ink-faint transition-colors hover:text-ink">
+            <KeyRound className="size-3.5" aria-hidden /> Tokens
+          </a>
           <button type="submit" className="flex items-center gap-2 text-xs text-ink-faint transition-colors hover:text-ink">
             <LogOut className="size-3.5" aria-hidden /> Sign out
           </button>

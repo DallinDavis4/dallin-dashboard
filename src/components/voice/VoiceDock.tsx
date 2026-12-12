@@ -29,8 +29,8 @@ async function act(body: Record<string, unknown>): Promise<string> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (res.ok) return "Done. The dashboard has updated.";
-    const err = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
+    const err = (await res.json().catch(() => ({}))) as { message?: string; error?: string; issues?: string[] };
+    if (res.ok) return err.message ?? "Done. The dashboard has updated.";
     return `Failed: ${err.error ?? res.status}${err.issues ? ` (${err.issues.join("; ")})` : ""}`;
   } catch {
     return "Failed: the dashboard could not be reached.";
@@ -125,6 +125,9 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         act({ type: "activity", title: str(p.title), body: str(p.body) ?? null, kind: str(p.kind) ?? "update", card_key: str(p.card_key) ?? null }),
       record_metric: (p: Record<string, unknown>) =>
         act({ type: "metric", metric: str(p.metric), value: num(p.value), unit: str(p.unit) ?? null }),
+      send_to_build_crew: (p: Record<string, unknown>) =>
+        act({ type: "build_request", title: str(p.title), details: str(p.details) }),
+      ship_build: (p: Record<string, unknown>) => act({ type: "ship_build", issue: num(p.build_number) }),
       show_section: (p: Record<string, unknown>) => {
         const wanted = str(p.section);
         if (!wanted || /^all$/i.test(wanted)) {
