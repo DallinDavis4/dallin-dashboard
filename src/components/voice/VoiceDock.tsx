@@ -21,10 +21,20 @@ export function VoiceDock(props: { state: Snapshot; onShowSection: (section: str
 }
 
 type Line = { role: "user" | "agent"; text: string; id: number };
-type Update = { id: string; title: string; body: string | null };
+type Update = { id: string; title: string; body: string | null; at: string };
 
 const NOTICE_PREFIX = "[Automatic notice";
 const ALERT_SOURCES = new Set(["build-crew"]);
+const SEEN_KEY = "jarvis.alerts.seenUntil";
+
+type Act = Snapshot["activity"][number];
+const toUpdate = (a: Act): Update => ({ id: a.id, title: a.title, body: a.body, at: a.created_at });
+/** A report posted twice (same title) is told once. */
+const dedupe = (us: Update[]) => us.filter((u, i) => us.findIndex((v) => v.title === u.title) === i);
+function markSeen(us: Update[]) {
+  const latest = us.reduce((m, u) => (u.at > m ? u.at : m), localStorage.getItem(SEEN_KEY) ?? "");
+  if (latest) localStorage.setItem(SEEN_KEY, latest);
+}
 
 function noticeFor(updates: Update[]): string {
   const lines = updates.map((u) => `${u.title}${u.body ? `: ${u.body}` : ""}`).join(" | ");
@@ -109,6 +119,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         const updates = pendingRef.current;
         setTimeout(() => {
           conv.sendUserMessage(noticeFor(updates));
+          markSeen(updates);
           pendingRef.current = [];
           setPending([]);
         }, 2500);
@@ -123,24 +134,37 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const live = status === "connected";
   const busy = starting || status === "connecting";
 
+  // Reports are tracked by time on this device, so ones that arrived while the app was closed
+  // are still waiting when it opens.
   useEffect(() => {
-    const ids = state.activity.map((a) => a.id);
+    const isAlert = (a: Snapshot["activity"][number]) => ALERT_SOURCES.has(a.source);
     if (!seenRef.current) {
-      seenRef.current = new Set(ids); // Only alert for updates that arrive after the page opened.
+      seenRef.current = new Set(state.activity.map((a) => a.id));
+      const since = localStorage.getItem(SEEN_KEY);
+      if (!since) {
+        localStorage.setItem(SEEN_KEY, new Date().toISOString());
+        return;
+      }
+      const missed = state.activity.filter((a) => isAlert(a) && a.created_at > since).reverse();
+      if (missed.length) {
+        pendingRef.current = dedupe(missed.map(toUpdate));
+        setPending(pendingRef.current);
+      }
       return;
     }
-    const fresh = state.activity.filter((a) => !seenRef.current!.has(a.id) && ALERT_SOURCES.has(a.source));
-    ids.forEach((id) => seenRef.current!.add(id));
+    const fresh = state.activity.filter((a) => !seenRef.current!.has(a.id) && isAlert(a)).reverse();
+    state.activity.forEach((a) => seenRef.current!.add(a.id));
     if (!fresh.length) return;
-    const updates = fresh.map((a) => ({ id: a.id, title: a.title, body: a.body }));
+    const updates = fresh.map(toUpdate);
     chime();
     if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
       new Notification(`Build crew: ${updates[0].title}`, { body: updates[0].body ?? "", icon: "/icons/icon-192.png" });
     }
     if (status === "connected") {
       conv.sendUserMessage(noticeFor(updates));
+      markSeen(updates);
     } else {
-      pendingRef.current = [...pendingRef.current, ...updates];
+      pendingRef.current = dedupe([...pendingRef.current, ...updates]);
       setPending(pendingRef.current);
     }
   }, [state.activity, status, conv]);
@@ -234,6 +258,37 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     }
   }, [conv, clientTools]);
 
+  // Jarvis briefs Dallin himself: when a report is waiting and the dashboard is on screen, he starts
+  // talking. Browsers allow sound only after a touch on the page, so on a fresh open the first tap
+  // anywhere starts him; after that he starts on his own.
+  const [visible, setVisible] = useState(true);
+  const triedRef = useRef("");
+  useEffect(() => {
+    const onVis = () => setVisible(document.visibilityState === "visible");
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  useEffect(() => {
+    if (!pending.length || status !== "disconnected" || starting || !visible) return;
+    const key = pending.map((u) => u.id).join();
+    if (triedRef.current === key) return;
+    const go = () => {
+      triedRef.current = key;
+      void start();
+    };
+    if (navigator.userActivation?.hasBeenActive) {
+      go();
+      return;
+    }
+    const onTouch = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest?.("[data-voice-dock]")) return; // the mic button starts it itself
+      go();
+    };
+    window.addEventListener("pointerdown", onTouch, { once: true });
+    return () => window.removeEventListener("pointerdown", onTouch);
+  }, [pending, status, starting, visible, start]);
+
   // Drive the ring from live audio levels without re-rendering React.
   useEffect(() => {
     if (!live) return;
@@ -257,12 +312,12 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
           ? "MUTED"
           : "LISTENING"
       : waiting
-        ? `${pending.length} UPDATE${pending.length > 1 ? "S" : ""} · TAP`
+        ? `${pending.length} UPDATE${pending.length > 1 ? "S" : ""} · TAP TO HEAR`
         : "JARVIS";
   const tone = live ? (isSpeaking ? "var(--color-cyan)" : "var(--color-violet)") : waiting ? "var(--color-amber)" : "var(--color-cyan)";
 
   return (
-    <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 flex flex-col items-end gap-3 lg:bottom-6 lg:right-6">
+    <div data-voice-dock className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 flex flex-col items-end gap-3 lg:bottom-6 lg:right-6">
       <AnimatePresence>
         {(error || (live && lines.length > 0) || waiting) && (
           <motion.div

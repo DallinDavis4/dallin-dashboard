@@ -10,7 +10,7 @@ name: Build crew
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 concurrency:
   group: build-crew-${{ github.event.issue.number }}
@@ -22,7 +22,7 @@ jobs:
     if: >-
       github.event.issue.user.login == github.repository_owner &&
       contains(github.event.issue.labels.*.name, 'change-request') &&
-      (github.event.action == 'opened' || github.event.label.name == 'change-request')
+      github.event.label.name == 'change-request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
