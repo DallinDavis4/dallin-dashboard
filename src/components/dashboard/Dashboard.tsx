@@ -42,17 +42,19 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
   return (
     <>
       <Starfield />
-      <div className="relative z-10 mx-auto flex h-dvh max-w-[1680px] flex-col gap-4 p-4 lg:p-5">
+      <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-4 p-4 lg:p-5">
         <StatusBar agents={state.agents} link={link} lastSync={lastSync} mode={mode} />
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr_340px]">
-          <SectionRail
-            cards={state.cards}
-            agents={state.agents}
-            active={section}
-            onSelect={setSection}
-            canSignOut={mode === "supabase"}
-          />
-          <main className="scrollbar-thin min-h-0 overflow-y-auto pr-1" aria-label="Cards">
+        <div className="grid flex-1 grid-cols-1 xl:min-h-0 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr_340px]">
+          <div className="order-2 flex flex-col md:order-none [&>nav]:flex-1">
+            <SectionRail
+              cards={state.cards}
+              agents={state.agents}
+              active={section}
+              onSelect={setSection}
+              canSignOut={mode === "supabase"}
+            />
+          </div>
+          <main className="scrollbar-thin order-1 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
               {cards.map((c) => (
                 <CardTile
@@ -69,7 +71,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
               </div>
             )}
           </main>
-          <div className="min-h-[420px] md:col-span-2 xl:col-span-1 xl:min-h-0 xl:[&>aside]:h-full">
+          <div className="order-3 md:order-none md:col-span-2 xl:col-span-1 xl:min-h-0 [&>aside]:max-h-[70vh] xl:[&>aside]:h-full xl:[&>aside]:max-h-none">
             <CommsFeed items={state.activity} fresh={changed.activity} />
           </div>
         </div>
