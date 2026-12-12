@@ -76,6 +76,36 @@ export function seed() {
       updated_by: "grok-news",
       updated_at: ago(95),
     },
+    {
+      key: "trading-pnl",
+      title: "P&L today",
+      section: "Trading",
+      status: "idle",
+      body: "Placeholder until a broker feed is connected.",
+      data: { value: 0, unit: "USD today" },
+      updated_by: "manual",
+      updated_at: ago(5),
+    },
+    {
+      key: "trading-balance",
+      title: "Account balance",
+      section: "Trading",
+      status: "idle",
+      body: "Placeholder until a broker feed is connected.",
+      data: { value: 0, unit: "USD" },
+      updated_by: "manual",
+      updated_at: ago(5),
+    },
+    {
+      key: "trading-positions",
+      title: "Open positions",
+      section: "Trading",
+      status: "idle",
+      body: "Placeholder until a broker feed is connected.",
+      data: { value: 0, unit: "open", items: ["No open positions"] },
+      updated_by: "manual",
+      updated_at: ago(5),
+    },
   ];
 
   const activity: Activity[] = [
