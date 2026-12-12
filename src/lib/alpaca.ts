@@ -1,0 +1,217 @@
+import "server-only";
+import { z } from "zod";
+import { isDemoMode } from "@/lib/env";
+
+/**
+ * Alpaca brokerage, server side only. Keys live in Vercel env vars and never reach the browser.
+ * Paper trading unless ALPACA_ENV is exactly "live".
+ */
+export type TradingMode = "paper" | "live";
+
+export function tradingMode(): TradingMode {
+  return process.env.ALPACA_ENV?.trim().toLowerCase() === "live" ? "live" : "paper";
+}
+
+export function hasAlpaca(): boolean {
+  return Boolean(process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET_KEY);
+}
+
+/** Largest single order, in dollars. A guard against a misheard or mistyped amount. */
+export function maxOrderUsd(): number {
+  const n = Number(process.env.ALPACA_MAX_ORDER_USD);
+  return Number.isFinite(n) && n > 0 ? n : 1000;
+}
+
+/** Local demo mode only: point at a fake Alpaca for tests. Ignored in production. */
+const testUrl = () => (isDemoMode ? process.env.ALPACA_TEST_URL : undefined);
+
+function tradingBase(): string {
+  const t = testUrl();
+  if (t) return t;
+  return tradingMode() === "live" ? "https://api.alpaca.markets" : "https://paper-api.alpaca.markets";
+}
+const dataBase = () => testUrl() ?? "https://data.alpaca.markets";
+
+export class AlpacaError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(base: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  if (!hasAlpaca()) throw new AlpacaError("Alpaca is not connected", 503);
+  const res = await fetch(base + path, {
+    method: init.method ?? "GET",
+    headers: {
+      "APCA-API-KEY-ID": process.env.ALPACA_API_KEY_ID!,
+      "APCA-API-SECRET-KEY": process.env.ALPACA_API_SECRET_KEY!,
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status === 204) return undefined as T;
+  const json = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new AlpacaError(json.message ?? `Alpaca error ${res.status}`, res.status);
+  return json as T;
+}
+
+const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+
+export type Account = {
+  equity: number;
+  last_equity: number;
+  day_pl: number;
+  day_pl_pct: number;
+  cash: number;
+  buying_power: number;
+  status: string;
+  trading_blocked: boolean;
+};
+export type Position = {
+  symbol: string;
+  qty: number;
+  side: string;
+  avg_entry_price: number;
+  current_price: number;
+  market_value: number;
+  unrealized_pl: number;
+  unrealized_plpc: number;
+  day_pl: number;
+};
+export type Order = {
+  id: string;
+  symbol: string;
+  side: string;
+  type: string;
+  qty: number | null;
+  notional: number | null;
+  limit_price: number | null;
+  filled_qty: number;
+  filled_avg_price: number | null;
+  status: string;
+  submitted_at: string;
+};
+export type Clock = { is_open: boolean; next_open: string; next_close: string };
+
+export async function getAccount(): Promise<Account> {
+  const a = await call<Record<string, string | boolean>>(tradingBase(), "/v2/account");
+  const equity = num(a.equity) ?? 0;
+  const last = num(a.last_equity) ?? equity;
+  return {
+    equity,
+    last_equity: last,
+    day_pl: equity - last,
+    day_pl_pct: last ? (equity - last) / last : 0,
+    cash: num(a.cash) ?? 0,
+    buying_power: num(a.buying_power) ?? 0,
+    status: String(a.status ?? ""),
+    trading_blocked: Boolean(a.trading_blocked || a.account_blocked),
+  };
+}
+
+export async function getPositions(): Promise<Position[]> {
+  const ps = await call<Record<string, string>[]>(tradingBase(), "/v2/positions");
+  return ps.map((p) => ({
+    symbol: p.symbol,
+    qty: num(p.qty) ?? 0,
+    side: p.side,
+    avg_entry_price: num(p.avg_entry_price) ?? 0,
+    current_price: num(p.current_price) ?? 0,
+    market_value: num(p.market_value) ?? 0,
+    unrealized_pl: num(p.unrealized_pl) ?? 0,
+    unrealized_plpc: num(p.unrealized_plpc) ?? 0,
+    day_pl: num(p.unrealized_intraday_pl) ?? 0,
+  }));
+}
+
+export async function getOrders(): Promise<Order[]> {
+  const os = await call<Record<string, string | null>[]>(tradingBase(), "/v2/orders?status=all&limit=15&direction=desc");
+  return os.map(toOrder);
+}
+
+function toOrder(o: Record<string, string | null>): Order {
+  return {
+    id: String(o.id),
+    symbol: String(o.symbol),
+    side: String(o.side),
+    type: String(o.type ?? o.order_type),
+    qty: num(o.qty),
+    notional: num(o.notional),
+    limit_price: num(o.limit_price),
+    filled_qty: num(o.filled_qty) ?? 0,
+    filled_avg_price: num(o.filled_avg_price),
+    status: String(o.status),
+    submitted_at: String(o.submitted_at ?? o.created_at),
+  };
+}
+
+export async function getClock(): Promise<Clock> {
+  return call<Clock>(tradingBase(), "/v2/clock");
+}
+
+/** Latest trade price (free IEX feed). */
+export async function latestPrice(symbol: string): Promise<number | null> {
+  try {
+    const r = await call<{ trade?: { p?: number } }>(dataBase(), `/v2/stocks/${encodeURIComponent(symbol)}/trades/latest?feed=iex`);
+    return typeof r.trade?.p === "number" ? r.trade.p : null;
+  } catch {
+    return null;
+  }
+}
+
+/** US stocks and ETFs. Amount is shares (qty) or dollars (notional, market orders only). */
+export const orderInput = z
+  .object({
+    symbol: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{1,5}([.][A-Z])?$/, "Use a stock ticker like AAPL"),
+    side: z.enum(["buy", "sell"]),
+    qty: z.coerce.number().positive().max(100_000).optional(),
+    notional: z.coerce.number().min(1).optional(),
+    type: z.enum(["market", "limit"]).default("market"),
+    limit_price: z.coerce.number().positive().optional(),
+  })
+  .refine((o) => (o.qty === undefined) !== (o.notional === undefined), { message: "Give shares or dollars, not both" })
+  .refine((o) => o.type !== "limit" || o.limit_price !== undefined, { message: "A limit order needs a limit price" })
+  .refine((o) => o.notional === undefined || o.type === "market", { message: "Dollar amounts work with market orders only" });
+export type OrderInput = z.infer<typeof orderInput>;
+
+export type OrderPreview = OrderInput & { mode: TradingMode; price: number | null; estimated_usd: number; market_open: boolean };
+
+/** Checks an order against the limits and prices it, without sending it. */
+export async function previewOrder(o: OrderInput): Promise<OrderPreview> {
+  const [price, clock] = await Promise.all([o.type === "limit" ? Promise.resolve(o.limit_price!) : latestPrice(o.symbol), getClock()]);
+  const estimated = o.notional ?? (price !== null && o.qty !== undefined ? price * o.qty : null);
+  if (estimated === null) throw new AlpacaError(`Couldn't get a price for ${o.symbol}. Check the ticker, or use a limit price.`, 400);
+  const max = maxOrderUsd();
+  if (estimated > max) {
+    throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  }
+  return { ...o, mode: tradingMode(), price, estimated_usd: estimated, market_open: clock.is_open };
+}
+
+export async function placeOrder(o: OrderInput): Promise<Order> {
+  await previewOrder(o); // limits are checked again at send time, never trusted from the browser
+  const body: Record<string, string> = {
+    symbol: o.symbol,
+    side: o.side,
+    type: o.type,
+    time_in_force: "day",
+  };
+  if (o.qty !== undefined) body.qty = String(o.qty);
+  if (o.notional !== undefined) body.notional = o.notional.toFixed(2);
+  if (o.limit_price !== undefined) body.limit_price = String(o.limit_price);
+  return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
+export async function cancelOrder(id: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AlpacaError("Unknown order", 400);
+  await call(tradingBase(), `/v2/orders/${id}`, { method: "DELETE" });
+}

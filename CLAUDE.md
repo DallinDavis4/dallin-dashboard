@@ -16,6 +16,9 @@ A live, single-owner work dashboard. Next.js 16 App Router (Cache Components on:
   (0-1), `items` (list of strings). Extend `src/components/dashboard/CardTile.tsx` for new card kinds.
 - Agents write through `/api/mcp` and `/api/ingest` with bearer tokens (`src/lib/agents/`). Jarvis, the voice
   agent, writes through `/api/voice/action` under the owner's session (`src/components/voice/VoiceDock.tsx`).
+- Trading: Alpaca via `src/lib/alpaca.ts` (server only), routes under `/api/trading`, UI in `src/components/trading/`.
+  Every order and cancel goes through `OrderConfirm` (a human tap); Jarvis can only stage them. Never add a path that
+  sends an order without that tap, and never raise or bypass the per-order limit or the paper/live switch.
 - Build crew (you, in GitHub Actions): `.github/workflows/build-crew.yml`, `src/lib/build-crew/`.
 
 ## Rules

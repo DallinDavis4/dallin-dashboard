@@ -1,0 +1,119 @@
+"use client";
+
+/**
+ * Browser side of trading. Orders are only *staged* here; nothing reaches Alpaca until Dallin taps
+ * Confirm in OrderConfirm. Jarvis's tools call stage*, never send*.
+ */
+
+export type OrderInput = {
+  symbol: string;
+  side: "buy" | "sell";
+  qty?: number;
+  notional?: number;
+  type: "market" | "limit";
+  limit_price?: number;
+};
+export type Preview = OrderInput & { mode: "paper" | "live"; price: number | null; estimated_usd: number; market_open: boolean };
+export type OrderRow = {
+  id: string;
+  symbol: string;
+  side: string;
+  type: string;
+  qty: number | null;
+  notional: number | null;
+  limit_price: number | null;
+  filled_qty: number;
+  filled_avg_price: number | null;
+  status: string;
+  submitted_at: string;
+};
+export type PositionRow = {
+  symbol: string;
+  qty: number;
+  side: string;
+  avg_entry_price: number;
+  current_price: number;
+  market_value: number;
+  unrealized_pl: number;
+  unrealized_plpc: number;
+  day_pl: number;
+};
+export type TradingState =
+  | { connected: false; mode: "paper" | "live"; max_order_usd: number }
+  | {
+      connected: true;
+      mode: "paper" | "live";
+      max_order_usd: number;
+      account: { equity: number; day_pl: number; day_pl_pct: number; cash: number; buying_power: number; trading_blocked: boolean };
+      positions: PositionRow[];
+      orders: OrderRow[];
+      clock: { is_open: boolean; next_open: string; next_close: string };
+    };
+
+export type Staged = { kind: "order"; preview: Preview } | { kind: "cancel"; order: OrderRow; mode: "paper" | "live" };
+
+const OPEN = new Set(["new", "accepted", "pending_new", "partially_filled", "held", "accepted_for_bidding", "pending_replace"]);
+export const isOpen = (o: OrderRow) => OPEN.has(o.status);
+
+export const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+export function describe(o: OrderInput): string {
+  const amount = o.notional !== undefined ? `${usd(o.notional)} of ${o.symbol}` : `${o.qty} ${o.qty === 1 ? "share" : "shares"} of ${o.symbol}`;
+  return `${o.side === "buy" ? "Buy" : "Sell"} ${amount}${o.type === "limit" && o.limit_price ? ` at ${usd(o.limit_price)} or better` : " at market"}`;
+}
+
+async function json<T>(res: Response): Promise<T> {
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  return body;
+}
+
+export async function fetchTrading(): Promise<TradingState> {
+  return json<TradingState>(await fetch("/api/trading", { cache: "no-store" }));
+}
+
+export async function previewOrder(o: OrderInput): Promise<Preview> {
+  const r = await json<{ preview: Preview }>(
+    await fetch("/api/trading/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
+  );
+  return r.preview;
+}
+
+/** Only OrderConfirm calls these. */
+export async function sendOrder(o: OrderInput): Promise<OrderRow> {
+  const r = await json<{ order: OrderRow }>(
+    await fetch("/api/trading/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
+  );
+  return r.order;
+}
+export async function sendCancel(id: string): Promise<void> {
+  await json(await fetch("/api/trading/order", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }));
+}
+
+// A tiny event bus between the trading UI, the confirm sheet and Jarvis.
+const STAGE = "trading:stage";
+const RESULT = "trading:result";
+const REFRESH = "trading:refresh";
+
+export function stage(s: Staged) {
+  window.dispatchEvent(new CustomEvent<Staged>(STAGE, { detail: s }));
+}
+export function onStage(fn: (s: Staged) => void) {
+  const h = (e: Event) => fn((e as CustomEvent<Staged>).detail);
+  window.addEventListener(STAGE, h);
+  return () => window.removeEventListener(STAGE, h);
+}
+/** What happened after a staged order or cancel: told to Jarvis if he's listening. */
+export function announce(text: string) {
+  window.dispatchEvent(new CustomEvent<string>(RESULT, { detail: text }));
+  window.dispatchEvent(new Event(REFRESH));
+}
+export function onAnnounce(fn: (text: string) => void) {
+  const h = (e: Event) => fn((e as CustomEvent<string>).detail);
+  window.addEventListener(RESULT, h);
+  return () => window.removeEventListener(RESULT, h);
+}
+export function onRefresh(fn: () => void) {
+  window.addEventListener(REFRESH, fn);
+  return () => window.removeEventListener(REFRESH, fn);
+}

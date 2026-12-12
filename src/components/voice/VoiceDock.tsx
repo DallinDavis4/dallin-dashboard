@@ -5,6 +5,7 @@ import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "@/lib/types";
+import { describe, fetchTrading, isOpen, onAnnounce, previewOrder, stage } from "@/lib/trading-client";
 
 /**
  * Voice link to the ElevenLabs agent ("Jarvis").
@@ -169,6 +170,15 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     }
   }, [state.activity, status, conv]);
 
+  // What happened on the confirm sheet: Jarvis says it out loud if he's on.
+  useEffect(
+    () =>
+      onAnnounce((text) => {
+        if (status === "connected") conv.sendUserMessage(`${NOTICE_PREFIX} from the trading screen, not said by Dallin] ${text} -- Tell Dallin in one short sentence.`);
+      }),
+    [status, conv],
+  );
+
   const clientTools = useMemo(
     () => ({
       get_dashboard: () => {
@@ -219,6 +229,57 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
       send_to_build_crew: (p: Record<string, unknown>) =>
         act({ type: "build_request", title: str(p.title), details: str(p.details) }),
       ship_build: (p: Record<string, unknown>) => act({ type: "ship_build", issue: num(p.build_number) }),
+      get_trading: async () => {
+        try {
+          const t = await fetchTrading();
+          if (!t.connected) return "Alpaca is not connected yet: the keys aren't in Vercel.";
+          return JSON.stringify({
+            mode: t.mode,
+            market_open: t.clock.is_open,
+            account: t.account,
+            positions: t.positions,
+            open_orders: t.orders.filter(isOpen),
+            recent_orders: t.orders.slice(0, 5),
+            max_order_usd: t.max_order_usd,
+          });
+        } catch (e) {
+          return `Failed: ${e instanceof Error ? e.message : e}`;
+        }
+      },
+      prepare_order: async (p: Record<string, unknown>) => {
+        const shares = num(p.shares);
+        const dollars = num(p.dollars);
+        const limit = num(p.limit_price);
+        const side = str(p.side)?.toLowerCase();
+        if (side !== "buy" && side !== "sell") return "Failed: side must be buy or sell.";
+        try {
+          const preview = await previewOrder({
+            symbol: (str(p.symbol) ?? "").toUpperCase(),
+            side,
+            ...(dollars !== undefined ? { notional: dollars } : { qty: shares }),
+            type: limit !== undefined && dollars === undefined ? "limit" : "market",
+            ...(limit !== undefined && dollars === undefined ? { limit_price: limit } : {}),
+          });
+          stage({ kind: "order", preview });
+          return `On screen, waiting for Dallin to tap Confirm: ${describe(preview)}, about $${preview.estimated_usd.toFixed(2)}, ${preview.mode} account${preview.market_open ? "" : ", market closed so it would queue for the open"}. NOT sent yet.`;
+        } catch (e) {
+          return `Failed: ${e instanceof Error ? e.message : e}`;
+        }
+      },
+      prepare_cancel: async (p: Record<string, unknown>) => {
+        try {
+          const t = await fetchTrading();
+          if (!t.connected) return "Alpaca is not connected yet.";
+          const sym = str(p.symbol)?.toUpperCase();
+          const open = t.orders.filter((o) => isOpen(o) && (!sym || o.symbol === sym));
+          if (!open.length) return sym ? `No open orders for ${sym}.` : "No open orders.";
+          if (open.length > 1 && !sym) return `There are ${open.length} open orders: ${open.map((o) => `${o.side} ${o.symbol}`).join(", ")}. Which symbol?`;
+          stage({ kind: "cancel", order: open[0], mode: t.mode });
+          return `On screen, waiting for Dallin to tap Confirm: cancel the ${open[0].side} order on ${open[0].symbol}. NOT cancelled yet.`;
+        } catch (e) {
+          return `Failed: ${e instanceof Error ? e.message : e}`;
+        }
+      },
       show_section: (p: Record<string, unknown>) => {
         const wanted = str(p.section);
         if (!wanted || /^all$/i.test(wanted)) {
