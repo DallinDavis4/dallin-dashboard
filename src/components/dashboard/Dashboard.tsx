@@ -1,0 +1,79 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useLiveDashboard } from "@/hooks/useLiveDashboard";
+import type { MetricReading, Snapshot } from "@/lib/types";
+import { CardTile } from "./CardTile";
+import { CommsFeed } from "./CommsFeed";
+import { SectionRail } from "./SectionRail";
+import { Starfield } from "./Starfield";
+import { StatusBar } from "./StatusBar";
+
+const STATUS_ORDER: Record<string, number> = { alert: 0, attention: 1, active: 2, ok: 3, idle: 4, done: 5 };
+
+export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" | "supabase" }) {
+  const { state, link, lastSync, changed } = useLiveDashboard(initial, mode);
+  const [section, setSection] = useState<string | null>(null);
+
+  const series = useMemo(() => {
+    const m = new Map<string, MetricReading[]>();
+    for (const r of state.metrics) {
+      const arr = m.get(r.metric) ?? [];
+      arr.push(r);
+      m.set(r.metric, arr);
+    }
+    for (const [k, v] of m) m.set(k, v.slice(-40));
+    return m;
+  }, [state.metrics]);
+
+  const cards = useMemo(
+    () =>
+      state.cards
+        .filter((c) => !section || c.section === section)
+        .sort(
+          (a, b) =>
+            (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
+            a.section.localeCompare(b.section) ||
+            a.title.localeCompare(b.title),
+        ),
+    [state.cards, section],
+  );
+
+  return (
+    <>
+      <Starfield />
+      <div className="relative z-10 mx-auto flex h-dvh max-w-[1680px] flex-col gap-4 p-4 lg:p-5">
+        <StatusBar agents={state.agents} link={link} lastSync={lastSync} mode={mode} />
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr_340px]">
+          <SectionRail
+            cards={state.cards}
+            agents={state.agents}
+            active={section}
+            onSelect={setSection}
+            canSignOut={mode === "supabase"}
+          />
+          <main className="scrollbar-thin min-h-0 overflow-y-auto pr-1" aria-label="Cards">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
+              {cards.map((c) => (
+                <CardTile
+                  key={c.key}
+                  card={c}
+                  series={typeof c.data?.metric === "string" ? (series.get(c.data.metric) ?? []) : []}
+                  flash={changed.cards.has(c.key)}
+                />
+              ))}
+            </div>
+            {cards.length === 0 && (
+              <div className="glass hud grid h-48 place-items-center text-sm text-ink-faint">
+                No cards yet. Agents create them with upsert_card.
+              </div>
+            )}
+          </main>
+          <div className="min-h-[420px] md:col-span-2 xl:col-span-1 xl:min-h-0 xl:[&>aside]:h-full">
+            <CommsFeed items={state.activity} fresh={changed.activity} />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
