@@ -120,6 +120,7 @@ jobs:
           CHANGED: ${{ steps.push.outputs.changed }}
           OUTCOME: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           post() { curl -sS --fail-with-body -X POST "$DASHBOARD_URL/api/ingest" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data @- || true; }
           if [ "$QUESTION" = "true" ]; then
@@ -133,7 +134,7 @@ jobs:
           fi
           jq -n --arg k "build-$ISSUE" --arg s "$status" --arg b "$body" --argjson p "$progress" '{type:"card", key:$k, status:$s, body:$b, data:{progress:$p}}' | post
           jq -n --arg k "build-$ISSUE" --arg kind "$kind" --arg t "$title" --arg b "$body" --arg l "$link" '{type:"activity", kind:$kind, title:$t, body:$b, link:$l, card_key:$k, source:"build-crew"}' | post
-          gh issue comment "$ISSUE" --body "$title
+          gh issue comment "$ISSUE" --body "@$OWNER $title
 
           $body
 
