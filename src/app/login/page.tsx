@@ -18,7 +18,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
         <div className="glass hud w-full max-w-sm p-8">
           <div className="label">Authorization required</div>
           <h1 className="mt-2 font-display text-lg tracking-[0.3em] text-ink">MISSION CONTROL</h1>
-          <p className="mt-3 text-sm text-ink-dim">Enter your email and we&apos;ll send a sign-in link.</p>
+          <p className="mt-3 text-sm text-ink-dim">Sign in with an emailed link, or with your password on the phone app.</p>
           <Suspense fallback={null}>
             <LinkError searchParams={searchParams} />
           </Suspense>

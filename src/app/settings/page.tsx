@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PRESETS } from "@/lib/agent-presets";
 import { NotAllowedError, requireOwner } from "@/lib/snapshot";
+import { PasswordPanel } from "./PasswordPanel";
 import { TokenPanel } from "./TokenPanel";
 
 async function Gate() {
@@ -15,7 +16,12 @@ async function Gate() {
     throw e;
   }
   const presets = Object.entries(PRESETS).map(([name, p]) => ({ name, label: p.label, can_write: p.can_write, note: p.note }));
-  return <TokenPanel presets={presets} />;
+  return (
+    <div className="space-y-8">
+      <PasswordPanel />
+      <TokenPanel presets={presets} />
+    </div>
+  );
 }
 
 export default function SettingsPage() {
