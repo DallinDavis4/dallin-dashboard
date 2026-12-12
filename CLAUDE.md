@@ -25,5 +25,8 @@ A live, single-owner work dashboard. Next.js 16 App Router (Cache Components on:
   validation with zod. Never add secrets to code; new keys go in Vercel env vars, documented in `.env.example`.
 - Don't add paid services or new third-party accounts. If a request needs one (e.g. a broker API key), build what
   you can with placeholder data and say in the summary what Dallin needs to provide.
-- Database changes: add a migration in `supabase/migrations/`; it is not applied automatically.
+- New cards (e.g. a new section's starting cards) are data, not code: list them in `.build-crew/cards.json` as an
+  array of `{ key, title, section, status, body, data }`. They are added automatically when Dallin ships the build
+  (existing cards are never overwritten). Never seed cards with a migration.
+- Schema changes only: add a migration in `supabase/migrations/`; it is not applied automatically, so say so.
 - Before finishing: `npm run typecheck`, `npm run lint`, `npm run build` must pass.

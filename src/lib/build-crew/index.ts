@@ -1,4 +1,5 @@
 import "server-only";
+import { upsertCardInput } from "@/lib/agents/schemas";
 import { getStore } from "@/lib/store";
 import { gh, GitHubError } from "@/lib/github";
 
@@ -68,6 +69,7 @@ export async function shipBuild(issue: number) {
     }
     throw e;
   }
+  const seeded = await seedCards(branch);
   let pr = (await gh<{ number: number }[]>(`/pulls?state=open&head=${GITHUB_OWNER()}:${encodeURIComponent(branch)}`))[0];
   if (!pr) {
     const issueData = await gh<{ title: string }>(`/issues/${issue}`);
@@ -96,7 +98,39 @@ export async function shipBuild(issue: number) {
     { source: ACTOR, kind: "done", title: `Shipped build #${issue}`, body: "Merged to main. Vercel is deploying it now.", card_key: `build-${issue}` },
     ACTOR,
   );
-  return { shipped: true };
+  return { shipped: true, seeded };
+}
+
+/**
+ * Cards a build adds are listed in .build-crew/cards.json on its branch and
+ * written when the build ships, so new sections need no database step.
+ */
+async function seedCards(branch: string): Promise<number> {
+  let file: { content?: string };
+  try {
+    file = await gh<{ content?: string }>(`/contents/.build-crew/cards.json?ref=${encodeURIComponent(branch)}`);
+  } catch (e) {
+    if (e instanceof GitHubError && e.status === 404) return 0;
+    throw e;
+  }
+  let list: unknown;
+  try {
+    list = JSON.parse(Buffer.from(file.content ?? "", "base64").toString("utf8"));
+  } catch {
+    return 0;
+  }
+  if (!Array.isArray(list)) return 0;
+  const store = getStore();
+  const existing = new Set((await store.getSnapshot({ activityLimit: 0, metricsLimit: 0 })).cards.map((c) => c.key));
+  let n = 0;
+  for (const raw of list.slice(0, 30)) {
+    const card = upsertCardInput.safeParse(raw);
+    // Only add cards that don't exist yet: never overwrite live data on ship.
+    if (!card.success || existing.has(card.data.key)) continue;
+    await store.upsertCard(card.data, "build-crew");
+    n++;
+  }
+  return n;
 }
 
 function GITHUB_OWNER() {

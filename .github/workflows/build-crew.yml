@@ -77,7 +77,9 @@ jobs:
               what changed and anything he needs to do. It is read aloud, so no markdown, code or file paths.
             - If the request is too unclear to build sensibly, change no code and write BUILD_SUMMARY.md
               starting with "QUESTION:" followed by the one question you need answered.
-            - If it needs a database change, write the migration under supabase/migrations but say in the
+            - New cards are data: list them in .build-crew/cards.json (see CLAUDE.md); they are added
+              automatically on ship, so don't mention a database step for them.
+            - Only if it needs a schema change, write a migration under supabase/migrations and say in the
               summary that it must be applied before shipping.
           claude_args: >-
             --max-turns 80

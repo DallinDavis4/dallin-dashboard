@@ -21,6 +21,39 @@ export function VoiceDock(props: { state: Snapshot; onShowSection: (section: str
 }
 
 type Line = { role: "user" | "agent"; text: string; id: number };
+type Update = { id: string; title: string; body: string | null };
+
+const NOTICE_PREFIX = "[Automatic notice";
+const ALERT_SOURCES = new Set(["build-crew"]);
+
+function noticeFor(updates: Update[]): string {
+  const lines = updates.map((u) => `${u.title}${u.body ? `: ${u.body}` : ""}`).join(" | ");
+  return `${NOTICE_PREFIX} from the build crew, not said by Dallin] ${lines} -- Tell Dallin about this now, briefly, in plain speech. If it needs something from him, say what.`;
+}
+
+/** Two soft tones, so an update is noticed without looking. */
+function chime() {
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [880, 1320].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = f;
+      o.type = "sine";
+      const t = ctx.currentTime + i * 0.16;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.4);
+    });
+    setTimeout(() => void ctx.close(), 1000);
+  } catch {
+    // Audio can be blocked until the page has been tapped; the visual alert still shows.
+  }
+}
 
 async function act(body: Record<string, unknown>): Promise<string> {
   try {
@@ -50,6 +83,9 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const [starting, setStarting] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const ringRef = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<Update[]>([]);
+  const pendingRef = useRef<Update[]>([]);
+  const seenRef = useRef<Set<string> | null>(null);
 
   // Tools read the latest data through refs so a running call never sees stale state.
   const stateRef = useRef(state);
@@ -62,12 +98,21 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const conv = useConversation({
     onMessage: (m) => {
       const role = (m as { role?: string }).role === "user" || m.source === "user" ? "user" : "agent";
-      if (!m.message?.trim()) return;
+      if (!m.message?.trim() || m.message.startsWith(NOTICE_PREFIX)) return;
       setLines((prev) => [...prev.slice(-1), { role, text: m.message, id: m.event_id ?? Date.now() }]);
     },
     onError: (message) => setError(typeof message === "string" ? message : "Voice link error"),
     onConnect: () => {
       void act({ type: "status", status: "busy" });
+      // Updates that arrived while Jarvis was idle: he opens with them.
+      if (pendingRef.current.length) {
+        const updates = pendingRef.current;
+        setTimeout(() => {
+          conv.sendUserMessage(noticeFor(updates));
+          pendingRef.current = [];
+          setPending([]);
+        }, 2500);
+      }
     },
     onDisconnect: () => {
       void act({ type: "status", status: "idle" });
@@ -77,6 +122,28 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const { status, isSpeaking, isMuted, setMuted } = conv;
   const live = status === "connected";
   const busy = starting || status === "connecting";
+
+  useEffect(() => {
+    const ids = state.activity.map((a) => a.id);
+    if (!seenRef.current) {
+      seenRef.current = new Set(ids); // Only alert for updates that arrive after the page opened.
+      return;
+    }
+    const fresh = state.activity.filter((a) => !seenRef.current!.has(a.id) && ALERT_SOURCES.has(a.source));
+    ids.forEach((id) => seenRef.current!.add(id));
+    if (!fresh.length) return;
+    const updates = fresh.map((a) => ({ id: a.id, title: a.title, body: a.body }));
+    chime();
+    if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
+      new Notification(`Build crew: ${updates[0].title}`, { body: updates[0].body ?? "", icon: "/icons/icon-192.png" });
+    }
+    if (status === "connected") {
+      conv.sendUserMessage(noticeFor(updates));
+    } else {
+      pendingRef.current = [...pendingRef.current, ...updates];
+      setPending(pendingRef.current);
+    }
+  }, [state.activity, status, conv]);
 
   const clientTools = useMemo(
     () => ({
@@ -146,6 +213,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const start = useCallback(async () => {
     setError(null);
     setStarting(true);
+    if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
     try {
       await navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop()));
       const res = await fetch("/api/voice/session", { cache: "no-store" });
@@ -179,13 +247,24 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     return () => cancelAnimationFrame(raf);
   }, [live, isSpeaking, conv]);
 
-  const label = busy ? "LINKING" : live ? (isSpeaking ? "SPEAKING" : isMuted ? "MUTED" : "LISTENING") : "JARVIS";
-  const tone = live ? (isSpeaking ? "var(--color-cyan)" : "var(--color-violet)") : "var(--color-cyan)";
+  const waiting = !live && pending.length > 0;
+  const label = busy
+    ? "LINKING"
+    : live
+      ? isSpeaking
+        ? "SPEAKING"
+        : isMuted
+          ? "MUTED"
+          : "LISTENING"
+      : waiting
+        ? `${pending.length} UPDATE${pending.length > 1 ? "S" : ""} · TAP`
+        : "JARVIS";
+  const tone = live ? (isSpeaking ? "var(--color-cyan)" : "var(--color-violet)") : waiting ? "var(--color-amber)" : "var(--color-cyan)";
 
   return (
     <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 flex flex-col items-end gap-3 lg:bottom-6 lg:right-6">
       <AnimatePresence>
-        {(error || (live && lines.length > 0)) && (
+        {(error || (live && lines.length > 0) || waiting) && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -196,6 +275,13 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
           >
             {error ? (
               <p className="text-sm text-red">{error}</p>
+            ) : waiting ? (
+              pending.slice(-2).map((u) => (
+                <p key={u.id} className="text-sm text-ink">
+                  <span className="label mr-2 !text-[9px] !text-amber">BUILD CREW</span>
+                  {u.title}
+                </p>
+              ))
             ) : (
               lines.map((l) => (
                 <p key={l.id} className={l.role === "agent" ? "text-sm text-ink" : "text-sm text-ink-faint"}>
@@ -250,7 +336,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
           />
           <div
             aria-hidden
-            className={`absolute inset-[7px] rounded-full border border-dashed ${busy || live ? "animate-[spin_9s_linear_infinite]" : ""}`}
+            className={`absolute inset-[7px] rounded-full border border-dashed ${busy || live ? "animate-[spin_9s_linear_infinite]" : waiting ? "animate-pulse" : ""}`}
             style={{ borderColor: tone, opacity: 0.45 }}
           />
           <div
