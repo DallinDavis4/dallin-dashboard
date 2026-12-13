@@ -306,6 +306,109 @@ curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/alpaca \
 }
 ```
 
+## Autonomous paper orders
+
+Dallin approved Robby placing, canceling, and closing orders on the Alpaca **paper** account without a confirm tap. These routes still use the bearer token. They refuse the request unless every one of these is true:
+
+- `ALPACA_ENV` is not `live`
+- the Alpaca client host is exactly `https://paper-api.alpaca.markets`
+- `ROBBY_AUTONOMOUS_PAPER` is not `off` (unset means on)
+- the process is not demo mode
+
+A live setting is refused even if the kill switch is on. There is no setting that sends these routes to the live API. Dashboard confirms are unchanged: a tap is still required for orders staged in the UI. `mcp` and `individual` ideas stay advice and are never sent.
+
+Each order is stored as an `alpaca_paper` idea with `source` `auto`. The Alpaca tab labels it `Robby auto (paper)`. A working order stays `approved` until a fill syncs it to `executed`, or a reject or cancel sets `failed`. The idempotency key is Alpaca's `client_order_id`. Sending it again returns the same idea and does not place a second order.
+
+The size cap is `ALPACA_PAPER_MAX_ORDER_USD` (default 5000). An option's size is the per-share limit times 100 times the contracts. A sell or close larger than the open long is refused, so these routes cannot open a short. Equity buys under $5 are refused. Options are one OCC symbol, buy to open or sell to close. Crypto pairs use `gtc`.
+
+`POST /api/robby/v1/alpaca/orders` with an `idea_id` and no symbol sends that pending `alpaca_paper` idea.
+
+### Equity
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "vti-paper-2026-12-13",
+    "instrument": "equity",
+    "symbol": "VTI",
+    "side": "buy",
+    "type": "market",
+    "notional": 500
+  }'
+```
+
+```json
+{
+  "idea": { "account": "alpaca_paper", "source": "auto", "ticker": "VTI", "status": "approved", "thesis": "Robby auto (paper)" },
+  "order": { "id": "alpaca-order-uuid", "status": "accepted", "symbol": "VTI", "side": "buy" },
+  "replay": false
+}
+```
+
+A limit buy can send `"type": "limit"`, `"qty": 0.5`, and `"limit_price": 320` instead of `notional`.
+
+### Crypto
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "btc-paper-2026-12-13",
+    "instrument": "crypto",
+    "symbol": "BTC/USD",
+    "side": "buy",
+    "type": "market",
+    "notional": 250
+  }'
+```
+
+The order uses `time_in_force` `gtc`.
+
+### Option
+
+One contract of `CSCO270416C00110000` at a $16.75 per-share limit is $1,675, under the $5,000 paper cap.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "csco-call-2026-12-13",
+    "instrument": "option",
+    "symbol": "CSCO270416C00110000",
+    "side": "buy",
+    "limit_price": 16.75,
+    "contracts": 1
+  }'
+```
+
+A sell of that contract is sell-to-close, and it is refused when the paper account does not already hold the long.
+
+### Cancel
+
+```bash
+curl -sS -X DELETE https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders/ALPACA_ORDER_UUID \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{ "idea": { "status": "failed", "alpaca_status": "canceled" }, "order": { "id": "ALPACA_ORDER_UUID", "status": "canceled" }, "replay": false }
+```
+
+### Close
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/positions/close \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "idempotency_key": "close-vti-2026-12-13", "symbol": "VTI" }'
+```
+
+Closing an option also needs `"limit_price"`. A close whose position value is over the paper cap is refused. Sell a smaller quantity with the orders route.
+
 ## What the dashboard does
 
 These routes use Dallin's signed-in session, not the bearer token. A signed-out caller gets 401. Demo mode has no session and cannot place an order, including a production process started with `ALLOW_DEMO_BUILD`.
@@ -326,3 +429,4 @@ Approve is refused for individual, option, and crypto ideas. The button is not s
 3. Alpaca uses the keys already documented in `.env.example`: `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, and `ALPACA_ENV` (`paper` unless set to exactly `live`). `ALPACA_MAX_ORDER_USD` caps each live order (default 1000). `ALPACA_PAPER_MAX_ORDER_USD` caps each paper order (default 5000).
 4. Apply `supabase/migrations/20261213120000_alpaca_paper.sql` after the Robby migration. Deploy does not apply it. Pending `mcp` ideas stay advice. Repost them as `alpaca_paper` to trade them.
 5. Optional: `ROBBY_MODEL`, a `provider/model` id from `https://ai-gateway.vercel.sh/v1/models`. The default is `anthropic/claude-sonnet-5.5`.
+6. Apply `supabase/migrations/20261213143000_robby_auto_source.sql` after the Alpaca paper migration. Deploy does not apply it. Until it is applied, autonomous orders cannot be saved (`source` `auto`). `ROBBY_AUTONOMOUS_PAPER=off` disables those routes. Leave it unset or `on` to allow paper only.

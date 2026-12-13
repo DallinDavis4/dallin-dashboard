@@ -1,6 +1,7 @@
 import "server-only";
-import { effectiveOrderCapUsd, AlpacaError, getOrder, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder } from "@/lib/alpaca";
+import { effectiveOrderCapUsd, AlpacaError, cancelOrder, getOrder, getOrderByClientOrderId, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, tradingBaseUrl } from "@/lib/alpaca";
 import { hasSupabase, isDemoMode } from "@/lib/env";
+import { autonomousPaperBlock, type PaperOrderPlan } from "./autonomous";
 import { RobbyError } from "./errors";
 import { withBrokerResult, type EquityTicket } from "./equity-order";
 import { orderPlacementAllowed } from "./order-guard";
@@ -94,6 +95,84 @@ async function sendTicket(ticket: TradeTicket) {
     });
   }
   return placeOrder(toEquityInput(ticket));
+}
+
+/** Refuses unless this process is on the paper host, ALPACA_ENV is not live, and the kill switch is not off. */
+export function assertAutonomousPaper(): void {
+  const reason = autonomousPaperBlock({
+    alpacaEnv: process.env.ALPACA_ENV,
+    tradingBaseUrl: tradingBaseUrl(),
+    killSwitch: process.env.ROBBY_AUTONOMOUS_PAPER,
+    demoMode: isDemoMode,
+  });
+  if (reason) throw new RobbyError(reason, 403);
+  if (!hasAlpaca()) {
+    throw new RobbyError("Alpaca is not connected. Add ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in Vercel.", 503);
+  }
+}
+
+function duplicateClientOrder(error: unknown): boolean {
+  return error instanceof AlpacaError && /client_order_id/i.test(error.message);
+}
+
+/** Places one paper order. The idempotency key is Alpaca's client_order_id. */
+export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey: string) {
+  assertAutonomousPaper();
+  try {
+    if (plan.instrument === "option") {
+      return await placeDefinedRiskOption(
+        { symbol: plan.symbol, side: plan.side, qty: plan.contracts ?? 0, limit_price: plan.limit_price ?? 0 },
+        idempotencyKey,
+      );
+    }
+    if (plan.instrument === "crypto") {
+      return await placeCryptoOrder(
+        {
+          symbol: plan.symbol,
+          side: plan.side,
+          type: plan.type,
+          qty: plan.qty ?? undefined,
+          notional: plan.notional ?? undefined,
+          limit_price: plan.limit_price ?? undefined,
+        },
+        idempotencyKey,
+      );
+    }
+    if (plan.type === "market") {
+      return await placeOrder(
+        {
+          symbol: plan.symbol,
+          side: plan.side,
+          type: "market",
+          qty: plan.qty ?? undefined,
+          notional: plan.notional ?? undefined,
+        },
+        idempotencyKey,
+      );
+    }
+    return await placeOrder(
+      {
+        symbol: plan.symbol,
+        side: plan.side,
+        type: "limit",
+        qty: plan.qty ?? undefined,
+        limit_price: plan.limit_price ?? undefined,
+      },
+      idempotencyKey,
+    );
+  } catch (error) {
+    if (!duplicateClientOrder(error)) throw error;
+    return getOrderByClientOrderId(idempotencyKey);
+  }
+}
+
+/** Cancels one order on the paper account. Does nothing when the paper guard refuses. */
+export async function cancelAutonomousPaperOrder(id: string) {
+  assertAutonomousPaper();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new RobbyError("Unknown order", 400);
+  const order = await getOrder(id);
+  await cancelOrder(id);
+  return { ...order, status: "canceled" };
 }
 
 /** Read working Alpaca orders and store a fill or a terminal failure. Does not place or cancel. */

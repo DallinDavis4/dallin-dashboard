@@ -5,7 +5,7 @@ export type RobbyCall = "buy" | "sell" | "trim" | "wait" | "skip";
 export type RobbySide = "buy" | "sell" | "trim";
 export type RobbyOrderType = "market" | "limit";
 export type RobbyStatus = "pending" | "approved" | "rejected" | "executed" | "failed" | "expired";
-export type RobbySource = "robby" | "chat";
+export type RobbySource = "robby" | "chat" | "auto";
 export type Instrument = "equity" | "option" | "crypto";
 
 /** Defined-risk only: long calls and puts, max loss equals the premium paid. */
