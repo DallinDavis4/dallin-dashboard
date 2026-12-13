@@ -55,7 +55,7 @@ export function MarketChart() {
   const first = bars?.[0]?.c;
   const last = bars?.[bars.length - 1]?.c;
   const change = first && last ? ((last - first) / first) * 100 : null;
-  const color = change !== null && change < 0 ? "#FF5C7A" : "#3CF2FF";
+  const color = change !== null && change < 0 ? "#D93A00" : "#00A804";
 
   return (
     <section className="glass hud p-4" aria-label="Market graph">
@@ -106,10 +106,10 @@ export function MarketChart() {
                   <stop offset="100%" stopColor={color} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <XAxis dataKey="t" tickFormatter={time} tick={{ fill: "#7d8aa5", fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={48} />
-              <YAxis orientation="right" domain={["dataMin", "dataMax"]} tick={{ fill: "#7d8aa5", fontSize: 10 }} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => v.toFixed(2)} />
+              <XAxis dataKey="t" tickFormatter={time} tick={{ fill: "#707b86", fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={48} />
+              <YAxis orientation="right" domain={["dataMin", "dataMax"]} tick={{ fill: "#707b86", fontSize: 10 }} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => v.toFixed(2)} />
               <Tooltip
-                contentStyle={{ background: "#0b1020", border: "1px solid #1e2a44", fontSize: 12 }}
+                contentStyle={{ background: "#ffffff", color: "#1a1d21", border: "1px solid #e3e8ec", fontSize: 12 }}
                 labelFormatter={(v) => time(String(v))}
                 formatter={(v) => [Number(v).toFixed(2), symbol]}
               />
