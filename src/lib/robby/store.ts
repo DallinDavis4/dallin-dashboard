@@ -92,13 +92,13 @@ const memoryStore: RobbyStore = {
   },
   async listMessages(userKey, limit) {
     const rows = memory().messages.get(userKey) ?? [];
-    return rows.slice(-limit).map((row) => ({ ...row }));
+    return rows.slice(-limit).map((row) => ({ ...row, kind: row.kind ?? "chat" }));
   },
   async appendMessage(userKey, line) {
     const state = memory();
     const rows = state.messages.get(userKey) ?? [];
     if (rows.some((row) => row.id === line.id)) return;
-    rows.push({ ...line });
+    rows.push({ ...line, kind: line.kind ?? "chat" });
     state.messages.set(userKey, rows.slice(-200));
   },
 };
@@ -126,7 +126,7 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     client_key: row.client_key == null ? null : String(row.client_key),
     source: row.source === "chat" ? "chat" : "robby",
     ticker: String(row.ticker),
-    account: row.account === "individual" ? "individual" : "mcp",
+    account: row.account === "individual" || row.account === "alpaca_paper" ? row.account : "mcp",
     call: row.call as RobbyIdea["call"],
     side: (row.side as RobbyIdea["side"]) ?? null,
     amount_usd: num(row.amount_usd),
@@ -136,6 +136,9 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     risks: row.risks == null ? null : String(row.risks),
     options: readOptions(row.options),
     instrument: row.instrument === "option" || row.instrument === "crypto" ? row.instrument : "equity",
+    occ_symbol: row.occ_symbol == null ? null : String(row.occ_symbol),
+    contracts: num(row.contracts) == null ? null : Math.trunc(num(row.contracts) as number),
+    order_qty: num(row.order_qty),
     reference_price: num(row.reference_price),
     expires_at: String(row.expires_at),
     status: row.status as RobbyStatus,
@@ -171,6 +174,9 @@ function toRow(idea: RobbyIdea) {
     risks: idea.risks,
     options: idea.options,
     instrument: idea.instrument,
+    occ_symbol: idea.occ_symbol,
+    contracts: idea.contracts,
+    order_qty: idea.order_qty,
     reference_price: idea.reference_price,
     status: idea.status,
     expires_at: idea.expires_at,
@@ -282,12 +288,13 @@ const supabaseStore: RobbyStore = {
         id: String(row.id),
         role: row.role === "assistant" ? "assistant" : "user",
         body: String(row.body),
+        kind: row.kind === "weekly_recap" ? "weekly_recap" : "chat",
         created_at: String(row.created_at),
       }));
   },
   async appendMessage(userKey, line) {
     const { error } = await db().from("robby_messages").upsert(
-      { id: line.id, user_key: userKey, role: line.role, body: line.body, created_at: line.created_at } as never,
+      { id: line.id, user_key: userKey, role: line.role, body: line.body, kind: line.kind, created_at: line.created_at } as never,
       { onConflict: "id", ignoreDuplicates: true },
     );
     if (error) fail("save message", error);

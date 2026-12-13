@@ -20,7 +20,7 @@ function idea(overrides: Partial<RobbyIdea> = {}): RobbyIdea {
     client_key: null,
     source: "robby",
     ticker: "VTI",
-    account: "mcp",
+    account: "alpaca_paper",
     call: "buy",
     side: "buy",
     amount_usd: 500,
@@ -32,6 +32,9 @@ function idea(overrides: Partial<RobbyIdea> = {}): RobbyIdea {
     reference_price: 320,
     expires_at: new Date("2026-12-11T21:00:00.000Z").toISOString(),
     instrument: "equity",
+    occ_symbol: null,
+    contracts: null,
+    order_qty: null,
     status: "pending",
     approval: null,
     approved_by: null,
@@ -182,7 +185,7 @@ test("approval records the exact order and refuses advice-only or mismatched con
 
   const echo = {
     ticker: "VTI",
-    account: "mcp" as const,
+    account: "alpaca_paper" as const,
     call: "buy" as const,
     side: "buy" as const,
     amount_usd: 500,
@@ -193,6 +196,9 @@ test("approval records the exact order and refuses advice-only or mismatched con
     risks: mcp.risks,
     qty: null,
     notional: 500,
+    occ_symbol: null,
+    contracts: null,
+    time_in_force: "day" as const,
   };
   const approved = approveIdea(mcp, echo, "dallin@example.com", NOW);
   assert.equal(approved.ok, true);
@@ -248,7 +254,7 @@ test("chat instructions keep the standing rules and do not invent a book", () =>
   assert.match(text, /no penny stocks/i);
   assert.match(text, /long calls and long puts/);
   assert.match(text, /No portfolio snapshot/);
-  assert.match(text, /individual account \(····7167\) are advice only/);
+  assert.match(text, /Individual \(····7167\) are advice only/);
 });
 
 async function filesUnder(dir: string): Promise<string[]> {
@@ -303,6 +309,7 @@ test("only an MCP equity ticket can be sent, and demo mode cannot place it", () 
     max_loss_usd: 200,
     breakeven: 298,
   } })), null);
+  assert.equal(equityTicket(idea({ account: "mcp" })), null);
   assert.equal(equityTicket(idea({ account: "individual" })), null);
 
   const signedIn = { demoMode: false, hasSupabase: true, email: "dallin@example.com" };
@@ -325,7 +332,7 @@ test("only an MCP equity ticket can be sent, and demo mode cannot place it", () 
 });
 
 test("crypto and option ideas are advice even on the MCP account", () => {
-  const crypto = approveIdea(idea({ instrument: "crypto", ticker: "BTC" }), {
+  const crypto = approveIdea(idea({ account: "mcp", instrument: "crypto", ticker: "BTC" }), {
     ticker: "BTC",
     account: "mcp",
     call: "buy",
@@ -338,11 +345,14 @@ test("crypto and option ideas are advice even on the MCP account", () => {
     risks: idea().risks,
     qty: null,
     notional: 500,
+    occ_symbol: null,
+    contracts: null,
+    time_in_force: "day",
   }, "dallin@example.com", NOW);
   assert.equal(crypto.ok, false);
   if (!crypto.ok) assert.equal(crypto.error, "advice_only");
-  assert.equal(canApprove(idea({ instrument: "crypto", ticker: "BTC" }), NOW), false);
-  assert.equal(parseIdeaInput({ ...buyBody, ticker: "BTC" }, NOW).ok, true);
-  const parsed = parseIdeaInput({ ...buyBody, ticker: "BTC" }, NOW);
+  assert.equal(canApprove(idea({ account: "mcp", instrument: "crypto", ticker: "BTC" }), NOW), false);
+  assert.equal(parseIdeaInput({ ...buyBody, account: "mcp", ticker: "BTC" }, NOW).ok, true);
+  const parsed = parseIdeaInput({ ...buyBody, account: "mcp", ticker: "BTC" }, NOW);
   if (parsed.ok) assert.equal(parsed.value.instrument, "crypto");
 });

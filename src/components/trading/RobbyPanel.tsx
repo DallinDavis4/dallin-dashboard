@@ -4,13 +4,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { accountLabel, accountTradable } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
-import { equityTicket } from "@/lib/robby/equity-order";
+import { tradeTicket } from "@/lib/robby/trade-ticket";
 import { callHeadline, usd } from "@/lib/robby/format";
 import type { AccountSnapshot, OptionsStructure, PortfolioSnapshot, RobbyIdea, RobbyState, RobbyStatus } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
-import { optionTicket } from "@/lib/robby/option-order";
 import { RobbyChat } from "./RobbyChat";
-import { stageOptionIdea } from "./stageOption";
 
 const STATUS_TONE: Record<RobbyStatus, string> = {
   pending: "border-amber/50 text-amber",
@@ -113,20 +111,18 @@ function IdeaCard({
   busy,
   onApprove,
   onReject,
-  onOption,
 }: {
   idea: RobbyIdea;
   now: Date;
   busy: boolean;
   onApprove: (idea: RobbyIdea) => void;
   onReject: (idea: RobbyIdea) => void;
-  onOption: (idea: RobbyIdea) => void;
 }) {
   const rejectable = idea.status === "pending" && !isPastExpiry(idea, now);
-  const optionable = rejectable && idea.instrument === "option" && optionTicket(idea) != null;
-  const advice = !optionable && (idea.account !== "mcp" || idea.instrument !== "equity");
+  const advice = idea.account !== "alpaca_paper";
   const approvable = canApprove(idea, now);
   const orderLabel = idea.call === "buy" ? "BUY" : "SELL";
+  const ticket = tradeTicket(idea);
   return (
     <article className="rounded-sm border border-edge/80 bg-black/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -134,6 +130,9 @@ function IdeaCard({
           {idea.status}
         </span>
         <span className="font-mono text-[11px] text-ink-dim">{accountLabel(idea.account)}</span>
+        {idea.account === "alpaca_paper" && (
+          <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
+        )}
         {advice && (
           <span className="text-[11px] text-violet">{idea.account === "individual" ? "Advice only, trade it yourself" : "Advice only"}</span>
         )}
@@ -143,6 +142,8 @@ function IdeaCard({
         <p className="mt-1 font-mono text-xs text-ink-dim">
           {idea.order_type === "limit" ? `Limit ${idea.limit_price == null ? "" : usd(idea.limit_price)}` : "Market"}
           {idea.options ? ` · ${optionsLine(idea.options)}` : ""}
+          {ticket?.instrument === "option" ? ` · ${ticket.symbol}` : ""}
+          {ticket?.instrument === "crypto" ? " · GTC" : ""}
         </p>
       )}
       <p className="mt-2 text-sm text-ink">{idea.thesis}</p>
@@ -160,7 +161,7 @@ function IdeaCard({
       {idea.status === "approved" && idea.alpaca_order_id && (
         <p className="mt-1 text-xs text-cyan">Order working at Alpaca.</p>
       )}
-      {(approvable || optionable || rejectable) && (
+      {(approvable || rejectable) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {approvable && (
             <button
@@ -170,16 +171,6 @@ function IdeaCard({
               className="rounded-sm border border-cyan/50 bg-cyan/10 px-3 py-2 font-display text-[10px] tracking-[0.18em] text-cyan hover:bg-cyan/20 disabled:opacity-40"
             >
               {orderLabel}
-            </button>
-          )}
-          {optionable && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onOption(idea)}
-              className="rounded-sm border border-violet/50 bg-violet/10 px-3 py-2 font-display text-[10px] tracking-[0.18em] text-violet hover:bg-violet/20 disabled:opacity-40"
-            >
-              OPTIONS
             </button>
           )}
           {rejectable && (
@@ -214,7 +205,7 @@ function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const titleId = useId();
-  const ticket = equityTicket(idea);
+  const ticket = tradeTicket(idea);
   const live = mode === "live";
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -253,16 +244,22 @@ function ConfirmDialog({
         </div>
         {ticket && (
           <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
-            <dt className="text-ink-faint">Ticker</dt>
+            <dt className="text-ink-faint">{ticket.instrument === "option" ? "OCC" : "Ticker"}</dt>
             <dd className="text-right font-mono text-ink">{ticket.symbol}</dd>
             <dt className="text-ink-faint">Side</dt>
-            <dd className="text-right font-mono text-ink uppercase">{ticket.side}</dd>
-            <dt className="text-ink-faint">{ticket.qty != null ? "Qty" : "Notional"}</dt>
-            <dd className="text-right font-mono text-ink">{ticket.qty != null ? ticket.qty : usd(ticket.notional ?? 0)}</dd>
+            <dd className="text-right font-mono text-ink uppercase">{ticket.side === "buy" ? (ticket.instrument === "option" ? "BUY TO OPEN" : "BUY") : ticket.instrument === "option" ? "SELL TO CLOSE" : "SELL"}</dd>
+            <dt className="text-ink-faint">{ticket.contracts != null ? "Contracts" : ticket.qty != null ? "Qty" : "Notional"}</dt>
+            <dd className="text-right font-mono text-ink">{ticket.contracts ?? ticket.qty ?? usd(ticket.notional ?? 0)}</dd>
             <dt className="text-ink-faint">Order</dt>
-            <dd className="text-right font-mono text-ink">{ticket.type}</dd>
-            <dt className="text-ink-faint">Limit</dt>
+            <dd className="text-right font-mono text-ink">{ticket.type}{ticket.time_in_force === "gtc" ? " · GTC" : ""}</dd>
+            <dt className="text-ink-faint">{ticket.instrument === "option" ? "Per-share limit" : "Limit"}</dt>
             <dd className="text-right font-mono text-ink">{ticket.limit_price == null ? "—" : usd(ticket.limit_price)}</dd>
+            {ticket.premium_usd != null && (
+              <>
+                <dt className="text-ink-faint">{ticket.side === "buy" ? "Total premium" : "Credit"}</dt>
+                <dd className="text-right font-mono text-ink">{usd(ticket.premium_usd)}{ticket.side === "buy" ? " max loss" : ""}</dd>
+              </>
+            )}
           </dl>
         )}
         <p className="text-sm text-ink">{idea.thesis}</p>
@@ -299,7 +296,7 @@ function ConfirmDialog({
   );
 }
 
-export function RobbyPanel() {
+export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
   const [state, setState] = useState<RobbyState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -335,15 +332,6 @@ export function RobbyPanel() {
   }, [load]);
 
   const confirming = confirmingId ? (state?.ideas.find((idea) => idea.id === confirmingId && idea.status === "pending") ?? null) : null;
-
-  const stageOption = async (idea: RobbyIdea) => {
-    setBanner(null);
-    try {
-      await stageOptionIdea(idea);
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : "Could not prepare the option order");
-    }
-  };
 
   const reject = async (idea: RobbyIdea) => {
     setBusy(true);
@@ -386,7 +374,7 @@ export function RobbyPanel() {
     }
   };
 
-  const ideas = state?.ideas ?? [];
+  const ideas = (state?.ideas ?? []).filter((idea) => (lane === "paper" ? idea.account === "alpaca_paper" : idea.account !== "alpaca_paper"));
   const open = ideas.filter((idea) => idea.status === "pending" || idea.status === "approved");
   const earlier = ideas.filter((idea) => idea.status !== "pending" && idea.status !== "approved").slice(0, 8);
 
@@ -395,7 +383,7 @@ export function RobbyPanel() {
       <div className="glass hud p-4">
         <div className="label">Robby</div>
         <p className="mt-2 text-sm text-ink-dim">
-          He proposes. Tap BUY, SELL, or OPTIONS on an MCP idea to pre-fill the order, then confirm to send it to Alpaca. Crypto and the individual account stay advice only.
+          He proposes. Confirm an Alpaca paper idea to send that order. MCP and Individual stay advice only.
         </p>
       </div>
       {error && <p className="text-sm text-red">{error}</p>}
@@ -419,8 +407,19 @@ export function RobbyPanel() {
             <SnapshotCard snapshot={state.snapshot} />
           )}
           <div className="glass hud space-y-3 p-4">
-            <div className="label">Trade ideas</div>
-            {open.length === 0 && <p className="text-sm text-ink-faint">No open ideas.</p>}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="label">{lane === "paper" ? "Paper ideas" : "Advice"}</div>
+              {lane === "paper" && (
+                <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
+              )}
+            </div>
+            {lane === "paper" && state?.weekly && (
+              <div className="rounded-sm border border-violet/40 bg-violet/10 p-3">
+                <div className="label !text-violet">Winnings and learnings</div>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{state.weekly.body}</p>
+              </div>
+            )}
+            {open.length === 0 && <p className="text-sm text-ink-faint">{lane === "paper" ? "No paper ideas." : "No advice."}</p>}
             {open.map((idea) => (
               <IdeaCard
                 key={idea.id}
@@ -433,26 +432,31 @@ export function RobbyPanel() {
                   setConfirmingId(next.id);
                 }}
                 onReject={(next) => void reject(next)}
-                onOption={(next) => void stageOption(next)}
               />
             ))}
             {earlier.length > 0 && (
               <div className="space-y-3 pt-2">
                 <div className="label">Earlier</div>
                 {earlier.map((idea) => (
-                  <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={() => {}} onReject={() => {}} onOption={() => {}} />
+                  <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={() => {}} onReject={() => {}} />
                 ))}
               </div>
             )}
           </div>
         </div>
         <div className="glass hud order-1 p-4 lg:order-2">
-          <div className="label mb-3">Chat</div>
-          <RobbyChat
-            onProposed={() => {
-              load().catch(() => {});
-            }}
-          />
+          {lane === "paper" ? (
+            <>
+              <div className="label mb-3">Chat</div>
+              <RobbyChat
+                onProposed={() => {
+                  load().catch(() => {});
+                }}
+              />
+            </>
+          ) : (
+            <p className="text-sm text-ink-dim">These ideas are advice. The dashboard does not send them to Alpaca.</p>
+          )}
         </div>
       </div>
       <AnimatePresence>

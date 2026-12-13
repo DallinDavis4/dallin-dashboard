@@ -2,9 +2,9 @@
 
 Robby is Dallin's investing assistant. The dashboard shows his chat, trade ideas, and approvals.
 
-**Only Dallin's confirm tap on the dashboard places an order.** That tap is limited to an MCP equity idea (account `mcp`, instrument `equity`). It calls the existing Alpaca `placeOrder` path, which enforces `ALPACA_MAX_ORDER_USD` and `ALPACA_ENV` (paper unless that value is exactly `live`). The chat, this external API, and background jobs cannot place or cancel an order.
+Keep "mcp" (····6077) and "individual" (····7167) as advice only. Those are the Robinhood accounts. The dashboard never sends them to Alpaca. Pending ideas that were tagged `mcp` before this change stay pending and cannot be confirmed. Repost them with `"account": "alpaca_paper"` if they should trade. Ideas that already have an Alpaca order id are moved to `alpaca_paper` by the migration so the recorded order is not orphaned.
 
-Options, crypto, and the individual account (····7167) are advice only. They are stored and shown, and they have no approve-to-trade button.
+`"account": "alpaca_paper"` is the only value a confirm tap can send. The destination is still controlled by `ALPACA_ENV`: paper unless that value is exactly `live`. Paper orders use `ALPACA_PAPER_MAX_ORDER_USD` (default 5000). Live orders keep `ALPACA_MAX_ORDER_USD` (default 1000). An option's size is the per-share limit times 100 times the number of contracts. A sell or trim larger than the open long position is refused, so a confirm cannot open a short.
 
 Alpaca keys stay the dashboard's server environment variables (`ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`). They are not part of this API.
 
@@ -149,7 +149,7 @@ curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/ideas \
 }
 ```
 
-The approval id is the idea id. `approval` is the frozen order Dallin confirmed: ticker, account, side, dollar amount, order type, limit, options, thesis, and risks. Ignore `individual` rows for execution. Only `approved` rows on `mcp` are waiting to be traded, and only until `expires_at`.
+The approval id is the idea id. Only `approved` rows on `alpaca_paper` are waiting on a confirm that already went to Alpaca. `mcp` and `individual` rows are advice. Do not trade them from this API. This API never places an order.
 
 ## Mark an approval executed or failed
 
@@ -180,13 +180,102 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
   -d '{ "text": "The VTI idea is on the panel as pending. I have not placed a trade." }'
 ```
 
+A weekly recap uses the same endpoint with `kind`. The Paper tab shows the latest one as Winnings and learnings. It is not mixed into the chat transcript.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "kind": "weekly_recap", "text": "Week of Dec 8: paper book up $42. Learned to keep the CSCO call defined-risk and not chase BTC." }'
+```
+
+## Post an option idea
+
+`account` is `alpaca_paper`. `occ_symbol` must match the underlying, expiration, strike, and call or put. `contracts` is an integer. `limit_price` is per share. Total premium, which is the max loss on a buy to open, is limit times 100 times contracts. A sell is sell-to-close only, and the confirm refuses it when it is larger than the long position.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/ideas \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ticker": "CSCO",
+    "account": "alpaca_paper",
+    "instrument": "option",
+    "call": "buy",
+    "side": "buy",
+    "order_type": "limit",
+    "limit_price": 16.75,
+    "contracts": 1,
+    "occ_symbol": "CSCO270416C00110000",
+    "amount_usd": 1675,
+    "thesis": "Beginner long call, defined risk, far dated.",
+    "risks": "The call can expire worthless. Max loss is the premium.",
+    "options": {
+      "structure": "long_call",
+      "expiration": "2027-04-16",
+      "strike": 110,
+      "contracts": 1,
+      "premium_usd": 1675,
+      "max_loss_usd": 1675,
+      "breakeven": 126.75
+    }
+  }'
+```
+
+## Post a crypto idea
+
+Pairs look like `BTC/USD`. A market order is a dollar amount. A limit order sends `order_qty` and `limit_price`. The order is good-til-canceled. Alpaca rejects a day order for crypto, so the dashboard does not send one.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/ideas \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ticker": "BTC/USD",
+    "account": "alpaca_paper",
+    "instrument": "crypto",
+    "call": "buy",
+    "side": "buy",
+    "order_type": "market",
+    "amount_usd": 250,
+    "thesis": "Small paper crypto buy inside the sleeve.",
+    "risks": "Crypto can drop fast. This is paper."
+  }'
+```
+
+## Read the Alpaca account
+
+`GET /api/robby/v1/alpaca` is bearer-token auth and read-only. It returns equity, cash, buying power, options approval and trading level, positions (stocks, crypto, and options, with unrealized P&L), and recent orders. It does not return API keys and it does not place an order. `mode` is `paper` unless `ALPACA_ENV` is exactly `live`.
+
+```bash
+curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/alpaca \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "connected": true,
+  "mode": "paper",
+  "equity": 100000,
+  "cash": 8000,
+  "buying_power": 16000,
+  "options_approved_level": 2,
+  "options_trading_level": 2,
+  "trading_blocked": false,
+  "positions": [
+    { "symbol": "VTI", "qty": 10, "side": "long", "market_value": 3200, "unrealized_pl": 40, "asset_class": "us_equity" }
+  ],
+  "orders": []
+}
+```
+
 ## What the dashboard does
 
 These routes use Dallin's signed-in session, not the bearer token. A signed-out caller gets 401. Demo mode has no session and cannot place an order, including a production process started with `ALLOW_DEMO_BUILD`.
 
 - `GET /api/robby/state` — ideas, the latest snapshot, and whether Alpaca is paper or live
 - `GET /api/robby/chat` and `POST /api/robby/chat` — the owner's chat. The model can save a pending idea. It cannot place an order.
-- `POST /api/robby/ideas/{id}/approve` — body is the exact order on the confirm dialog (ticker, side, qty or notional, order type, limit). A mismatch returns 409. For an MCP equity idea, a matching confirm places the Alpaca order and stores `alpaca_order_id` and `alpaca_status`. A fill or a failure shows on the idea.
+- `POST /api/robby/ideas/{id}/approve` — body is the exact order on the confirm dialog. A mismatch returns 409. For an `alpaca_paper` equity, option, or crypto idea, a matching confirm places the Alpaca order and stores `alpaca_order_id` and `alpaca_status`. A fill or a failure shows on the idea. `mcp` and `individual` ideas are refused.
 - `POST /api/robby/ideas/{id}/reject` — body `{}`
 
 Approve is refused for individual, option, and crypto ideas. The button is not shown for them either.
@@ -197,5 +286,6 @@ Approve is refused for individual, option, and crypto ideas. The button is not s
 
 1. Apply `supabase/migrations/20261213060000_robby.sql`.
 2. In Vercel, set `ROBBY_API_TOKEN` and, for local chat, `AI_GATEWAY_API_KEY`. On Vercel, AI Gateway can use OIDC instead of that key.
-3. Alpaca uses the keys already documented in `.env.example`: `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, and `ALPACA_ENV` (`paper` unless set to exactly `live`). `ALPACA_MAX_ORDER_USD` caps each confirmed order (default 1000).
-4. Optional: `ROBBY_MODEL`, a `provider/model` id from `https://ai-gateway.vercel.sh/v1/models`. The default is `anthropic/claude-sonnet-5.5`.
+3. Alpaca uses the keys already documented in `.env.example`: `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, and `ALPACA_ENV` (`paper` unless set to exactly `live`). `ALPACA_MAX_ORDER_USD` caps each live order (default 1000). `ALPACA_PAPER_MAX_ORDER_USD` caps each paper order (default 5000).
+4. Apply `supabase/migrations/20261213120000_alpaca_paper.sql` after the Robby migration. Deploy does not apply it. Pending `mcp` ideas stay advice. Repost them as `alpaca_paper` to trade them.
+5. Optional: `ROBBY_MODEL`, a `provider/model` id from `https://ai-gateway.vercel.sh/v1/models`. The default is `anthropic/claude-sonnet-5.5`.

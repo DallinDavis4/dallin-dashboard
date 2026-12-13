@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { etDateString, tradingDayClose } from "./expiry";
 import { classifyInstrument } from "./instrument";
+import { occMatches } from "./occ";
 import type { IdeaDraft, OptionsStructure } from "./types";
 
 const ticker = z
   .string()
   .trim()
   .toUpperCase()
-  .regex(/^[A-Z][A-Z0-9.-]{0,14}$/, "use a ticker like VTI, BRK.B, or BTC");
+  .regex(/^[A-Z][A-Z0-9./-]{0,23}$/, "use a ticker like VTI, BTC/USD, or CSCO");
 
 export const optionsSchema = z
   .object({
@@ -31,11 +32,21 @@ export const ideaBodySchema = z
       .optional()
       .describe("Idempotency key. Repeating it updates the pending idea instead of creating another."),
     ticker,
-    account: z.enum(["mcp", "individual"]).describe("mcp is the tradable account. individual is advice only."),
+    account: z.enum(["mcp", "individual", "alpaca_paper"]).describe("alpaca_paper can be confirmed into an Alpaca order. mcp and individual are advice only."),
     instrument: z
       .enum(["equity", "option", "crypto"])
       .optional()
-      .describe("equity can be confirmed into an Alpaca order on mcp. option and crypto are advice only."),
+      .describe("equity, option, or crypto. On alpaca_paper these can be confirmed. On mcp or individual they are advice only."),
+    occ_symbol: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{1,6}\d{6}[CP]\d{8}$/)
+      .nullable()
+      .optional()
+      .describe("OCC symbol, for example CSCO270416C00110000. Required for an alpaca_paper option."),
+    contracts: z.number().int().positive().max(100).nullable().optional(),
+    order_qty: z.number().positive().max(1_000_000).nullable().optional().describe("Coin quantity for a crypto order. Omit when sending a dollar amount."),
     call: z.enum(["buy", "sell", "trim", "wait", "skip"]),
     side: z.enum(["buy", "sell", "trim"]).nullable().optional(),
     amount_usd: z.number().finite().positive().max(10_000_000).nullable().optional(),
@@ -59,7 +70,7 @@ export const ideaBodySchema = z
 export const orderEchoSchema = z
   .object({
     ticker,
-    account: z.enum(["mcp", "individual"]),
+    account: z.enum(["mcp", "individual", "alpaca_paper"]),
     call: z.enum(["buy", "sell", "trim", "wait", "skip"]),
     side: z.enum(["buy", "sell", "trim"]),
     amount_usd: z.number().finite().positive().max(10_000_000),
@@ -70,6 +81,9 @@ export const orderEchoSchema = z
     risks: z.string().trim().min(1).max(2000).nullable(),
     qty: z.number().finite().positive().max(100_000).nullable(),
     notional: z.number().finite().positive().max(10_000_000).nullable(),
+    occ_symbol: z.string().trim().toUpperCase().regex(/^[A-Z]{1,6}\d{6}[CP]\d{8}$/).nullable(),
+    contracts: z.number().int().positive().max(100).nullable(),
+    time_in_force: z.enum(["day", "gtc"]).nullable(),
   })
   .strict();
 
@@ -87,7 +101,7 @@ const holdingSchema = z
 
 const accountSnapshotSchema = z
   .object({
-    account: z.enum(["mcp", "individual"]),
+    account: z.enum(["mcp", "individual", "alpaca_paper"]),
     equity_usd: z.number().finite().nonnegative().max(1_000_000_000),
     cash_usd: z.number().finite().nonnegative().max(1_000_000_000),
     peak_equity_usd: z.number().finite().positive().max(1_000_000_000).nullable().optional(),
@@ -98,7 +112,7 @@ const accountSnapshotSchema = z
 export const snapshotBodySchema = z
   .object({
     as_of: z.iso.datetime({ offset: true }).optional(),
-    accounts: z.array(accountSnapshotSchema).min(1).max(2),
+    accounts: z.array(accountSnapshotSchema).min(1).max(3),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -113,7 +127,12 @@ export const resultBodySchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("failed"), reason: z.string().trim().min(1).max(500) }).strict(),
 ]);
 
-export const externalMessageSchema = z.object({ text: z.string().trim().min(1).max(4000) }).strict();
+export const externalMessageSchema = z
+  .object({
+    text: z.string().trim().min(1).max(4000),
+    kind: z.enum(["chat", "weekly_recap"]).optional(),
+  })
+  .strict();
 
 export type SnapshotBody = z.infer<typeof snapshotBodySchema>;
 
@@ -165,13 +184,18 @@ function ideaSchema(now: Date) {
       if (value.options != null) ctx.addIssue({ code: "custom", path: ["options"], message: "wait and skip have no options structure" });
     }
 
-    if (value.reference_price != null && value.reference_price < 5) {
+    if (classifyInstrument(value.ticker, value.options, value.instrument) === "equity" && value.reference_price != null && value.reference_price < 5) {
       ctx.addIssue({ code: "custom", path: ["reference_price"], message: "no penny stocks (price under $5)" });
     }
 
     if (value.options) {
-      if (Math.abs(value.options.max_loss_usd - value.options.premium_usd) > 0.009) {
+      const closing = value.call === "sell" || value.call === "trim";
+      const premiumGap = Math.abs(value.options.max_loss_usd - value.options.premium_usd);
+      if (!closing && premiumGap > 0.009) {
         ctx.addIssue({ code: "custom", path: ["options", "max_loss_usd"], message: "max loss must equal the premium paid" });
+      }
+      if (closing && value.options.max_loss_usd !== 0 && premiumGap > 0.009) {
+        ctx.addIssue({ code: "custom", path: ["options", "max_loss_usd"], message: "a closing option sets max loss to 0, or to the premium" });
       }
       if (!realDate(value.options.expiration)) {
         ctx.addIssue({ code: "custom", path: ["options", "expiration"], message: "expiration is not a real date" });
@@ -179,7 +203,45 @@ function ideaSchema(now: Date) {
         ctx.addIssue({ code: "custom", path: ["options", "expiration"], message: "expiration must be today or later" });
       }
       if (value.amount_usd != null && Math.abs(value.amount_usd - value.options.premium_usd) > 0.009) {
-        ctx.addIssue({ code: "custom", path: ["amount_usd"], message: "amount_usd must equal the option premium (max loss)" });
+        ctx.addIssue({ code: "custom", path: ["amount_usd"], message: "amount_usd must equal the option premium" });
+      }
+    }
+
+    const instrument = classifyInstrument(value.ticker, value.options, value.instrument);
+    const actionable = value.call === "buy" || value.call === "sell" || value.call === "trim";
+    if (value.account === "alpaca_paper" && instrument === "option" && actionable) {
+      if (!value.occ_symbol) ctx.addIssue({ code: "custom", path: ["occ_symbol"], message: "an Alpaca paper option needs an OCC symbol" });
+      if (!value.options || !value.occ_symbol || !occMatches({
+        symbol: value.occ_symbol,
+        underlying: value.ticker,
+        expiration: value.options.expiration,
+        strike: value.options.strike,
+        structure: value.options.structure,
+      })) {
+        ctx.addIssue({ code: "custom", path: ["occ_symbol"], message: "OCC symbol must match the underlying, expiration, strike, and call or put" });
+      }
+      if (value.order_type !== "limit" || value.limit_price == null) {
+        ctx.addIssue({ code: "custom", path: ["limit_price"], message: "options are limit orders at a per-share price" });
+      }
+      const contracts = value.contracts ?? value.options?.contracts;
+      if (!contracts) ctx.addIssue({ code: "custom", path: ["contracts"], message: "contracts are required" });
+      if (value.limit_price != null && contracts && value.options) {
+        const premium = Math.round(value.limit_price * 100 * contracts * 100) / 100;
+        if (Math.abs(premium - value.options.premium_usd) > 0.05) {
+          ctx.addIssue({ code: "custom", path: ["options", "premium_usd"], message: "premium must equal the per-share limit times 100 times contracts" });
+        }
+      }
+    }
+    if (value.account === "alpaca_paper" && instrument === "crypto" && actionable) {
+      if (!/^[A-Z]{2,10}\/USD$/.test(value.ticker)) {
+        ctx.addIssue({ code: "custom", path: ["ticker"], message: "use a pair like BTC/USD" });
+      }
+      if (value.options) ctx.addIssue({ code: "custom", path: ["options"], message: "crypto orders have no options structure" });
+      if (value.order_type === "market" && (value.amount_usd == null || value.order_qty != null || value.limit_price != null)) {
+        ctx.addIssue({ code: "custom", path: ["amount_usd"], message: "a crypto market order is a dollar amount, with no coin quantity or limit" });
+      }
+      if (value.order_type === "limit" && (value.order_qty == null || value.limit_price == null)) {
+        ctx.addIssue({ code: "custom", path: ["order_qty"], message: "a crypto limit order needs a coin quantity and a limit price" });
       }
     }
 
@@ -232,6 +294,9 @@ export function parseIdeaInput(data: unknown, now = new Date()): ParseSuccess | 
     reference_price: value.reference_price == null ? null : round(value.reference_price, 4),
     expires_at: expires.toISOString(),
     instrument: classifyInstrument(value.ticker, value.options, value.instrument),
+    occ_symbol: value.occ_symbol ?? null,
+    contracts: value.contracts ?? value.options?.contracts ?? null,
+    order_qty: value.order_qty ?? null,
   };
   return { ok: true, value: draft };
 }

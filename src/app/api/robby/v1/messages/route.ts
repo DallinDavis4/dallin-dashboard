@@ -16,6 +16,7 @@ export async function POST(req: Request) {
       id: crypto.randomUUID(),
       role: "assistant" as const,
       body: parsed.data.text,
+      kind: parsed.data.kind ?? "chat",
       created_at: new Date().toISOString(),
     };
     await addChat(await ownerChatKey(), message);

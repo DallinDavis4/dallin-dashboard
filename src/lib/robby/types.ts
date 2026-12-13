@@ -1,5 +1,5 @@
-/** Account Robby may tag an idea to. MCP is the only one the dashboard can approve for execution. */
-export type RobbyAccount = "mcp" | "individual";
+/** mcp and individual are advice labels. The dashboard never sends them to a broker. alpaca_paper is the Alpaca account. */
+export type RobbyAccount = "mcp" | "individual" | "alpaca_paper";
 
 export type RobbyCall = "buy" | "sell" | "trim" | "wait" | "skip";
 export type RobbySide = "buy" | "sell" | "trim";
@@ -33,6 +33,9 @@ export interface OrderSnapshot {
   risks: string | null;
   qty: number | null;
   notional: number | null;
+  occ_symbol: string | null;
+  contracts: number | null;
+  time_in_force: "day" | "gtc" | null;
 }
 
 /** What the confirm step sends back. The server accepts the approval only when this matches the stored idea. */
@@ -49,6 +52,9 @@ export interface OrderEcho {
   risks: string | null;
   qty: number | null;
   notional: number | null;
+  occ_symbol: string | null;
+  contracts: number | null;
+  time_in_force: "day" | "gtc" | null;
 }
 
 export interface IdeaDraft {
@@ -66,6 +72,9 @@ export interface IdeaDraft {
   reference_price: number | null;
   expires_at: string;
   instrument: Instrument;
+  occ_symbol: string | null;
+  contracts: number | null;
+  order_qty: number | null;
 }
 
 export interface RobbyIdea extends IdeaDraft {
@@ -120,11 +129,13 @@ export interface ChatLine {
   role: "user" | "assistant";
   body: string;
   created_at: string;
+  kind: "chat" | "weekly_recap";
 }
 
 export interface RobbyState {
   ideas: RobbyIdea[];
   snapshot: PortfolioSnapshot | null;
   server_time: string;
-  trading: { mode: "paper" | "live"; max_order_usd: number; connected: boolean };
+  trading: { mode: "paper" | "live"; max_order_usd: number; paper_max_order_usd: number; connected: boolean };
+  weekly: ChatLine | null;
 }

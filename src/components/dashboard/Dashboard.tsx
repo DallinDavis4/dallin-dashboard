@@ -93,9 +93,10 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                   ))}
                 </div>
                 <div role="tabpanel" hidden={account !== "robinhood"} className="space-y-4">
-                  <RobbyPanel />
+                  <RobbyPanel lane="advice" />
                 </div>
                 <div role="tabpanel" hidden={account !== "alpaca"} className="space-y-4">
+                  <RobbyPanel lane="paper" />
                   <TradingPanel />
                 </div>
               </>

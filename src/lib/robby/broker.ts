@@ -1,36 +1,41 @@
 import "server-only";
-import { AlpacaError, getOrder, hasAlpaca, maxOrderUsd, placeOrder } from "@/lib/alpaca";
+import { effectiveOrderCapUsd, AlpacaError, getOrder, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder } from "@/lib/alpaca";
 import { hasSupabase, isDemoMode } from "@/lib/env";
 import { RobbyError } from "./errors";
-import { equityTicket, withBrokerResult, type EquityTicket } from "./equity-order";
+import { withBrokerResult, type EquityTicket } from "./equity-order";
 import { orderPlacementAllowed } from "./order-guard";
+import { sellBlockReason } from "./sell-guard";
 import { getRobbyStore } from "./store";
+import { tradeTicket, type TradeTicket } from "./trade-ticket";
 import type { RobbyIdea } from "./types";
 
 /** Throws before any order is sent when the session, the keys, or the size is not allowed. */
-export function assertCanSend(ticket: EquityTicket, email: string | null): void {
+export async function assertCanSend(ticket: TradeTicket, email: string | null): Promise<void> {
   if (!orderPlacementAllowed({ demoMode: isDemoMode, hasSupabase, email })) {
     throw new RobbyError("Sign in on the dashboard to place an order.", 403);
   }
   if (!hasAlpaca()) {
     throw new RobbyError("Alpaca is not connected. Add ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in Vercel.", 503);
   }
-  const estimate = ticket.notional ?? (ticket.qty ?? 0) * (ticket.limit_price ?? 0);
-  const max = maxOrderUsd();
-  if (estimate > max) {
-    throw new RobbyError(`That's about $${estimate.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  const max = effectiveOrderCapUsd();
+  if (ticket.estimated_usd > max) {
+    throw new RobbyError(`That's about $${ticket.estimated_usd.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  }
+  if (ticket.side === "sell") {
+    const reason = sellBlockReason(ticket, await longPosition(ticket.symbol));
+    if (reason) throw new RobbyError(reason, 400);
   }
 }
 
 /** The only function in Robby that calls placeOrder. Chat, the external API, and sweeps do not. */
 export async function placeConfirmedEquity(idea: RobbyIdea, email: string | null): Promise<RobbyIdea> {
-  const ticket = equityTicket(idea);
+  const ticket = tradeTicket(idea);
   if (!ticket) throw new RobbyError("This idea is advice only", 403);
-  assertCanSend(ticket, email);
+  await assertCanSend(ticket, email);
   const store = getRobbyStore();
   let placed: Awaited<ReturnType<typeof placeOrder>>;
   try {
-    placed = await placeOrder(toPlaceInput(ticket));
+    placed = await sendTicket(ticket);
   } catch (error) {
     const reason = error instanceof AlpacaError ? error.message : "Alpaca did not accept the order.";
     const failed = withBrokerResult(
@@ -56,7 +61,7 @@ export async function placeConfirmedEquity(idea: RobbyIdea, email: string | null
   return saved ?? recorded;
 }
 
-function toPlaceInput(ticket: EquityTicket) {
+function toEquityInput(ticket: EquityTicket) {
   if (ticket.type === "market") {
     return { symbol: ticket.symbol, side: ticket.side, type: "market" as const, notional: ticket.notional ?? undefined };
   }
@@ -67,6 +72,28 @@ function toPlaceInput(ticket: EquityTicket) {
     qty: ticket.qty ?? undefined,
     limit_price: ticket.limit_price ?? undefined,
   };
+}
+
+async function sendTicket(ticket: TradeTicket) {
+  if (ticket.instrument === "option") {
+    return placeDefinedRiskOption({
+      symbol: ticket.symbol,
+      side: ticket.side,
+      qty: ticket.contracts ?? 0,
+      limit_price: ticket.limit_price ?? 0,
+    });
+  }
+  if (ticket.instrument === "crypto") {
+    return placeCryptoOrder({
+      symbol: ticket.symbol,
+      side: ticket.side,
+      type: ticket.type,
+      qty: ticket.qty ?? undefined,
+      notional: ticket.notional ?? undefined,
+      limit_price: ticket.limit_price ?? undefined,
+    });
+  }
+  return placeOrder(toEquityInput(ticket));
 }
 
 /** Read working Alpaca orders and store a fill or a terminal failure. Does not place or cancel. */

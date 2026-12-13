@@ -1,4 +1,5 @@
 import { equityTicket } from "./equity-order";
+import { tradeTicket } from "./trade-ticket";
 import type { OrderEcho, OrderSnapshot, ResultBody, RobbyIdea } from "./types";
 
 export type DecideError =
@@ -24,7 +25,7 @@ export function canApprove(idea: RobbyIdea, now: Date): boolean {
     idea.status === "pending" &&
     !isPastExpiry(idea, now) &&
     EXECUTABLE.has(idea.call) &&
-    equityTicket(idea) != null
+    tradeTicket(idea) != null
   );
 }
 
@@ -40,20 +41,24 @@ export function orderSnapshot(idea: RobbyIdea): OrderSnapshot {
     options: idea.options,
     thesis: idea.thesis,
     risks: idea.risks,
-    qty: equityTicket(idea)?.qty ?? null,
-    notional: equityTicket(idea)?.notional ?? null,
+    qty: tradeTicket(idea)?.qty ?? equityTicket(idea)?.qty ?? null,
+    notional: tradeTicket(idea)?.notional ?? equityTicket(idea)?.notional ?? null,
+    occ_symbol: tradeTicket(idea)?.instrument === "option" ? tradeTicket(idea)?.symbol ?? null : null,
+    contracts: tradeTicket(idea)?.contracts ?? null,
+    time_in_force: tradeTicket(idea)?.time_in_force ?? null,
   };
 }
 
 export function orderEcho(idea: RobbyIdea): OrderEcho | null {
-  if (idea.side == null || idea.amount_usd == null || idea.order_type == null) return null;
-  const ticket = equityTicket(idea);
+  if (idea.side == null || idea.order_type == null) return null;
+  const ticket = tradeTicket(idea);
+  if (idea.amount_usd == null && !ticket) return null;
   return {
     ticker: idea.ticker,
     account: idea.account,
     call: idea.call,
     side: idea.side,
-    amount_usd: idea.amount_usd,
+    amount_usd: idea.amount_usd ?? ticket?.estimated_usd ?? 0,
     order_type: idea.order_type,
     limit_price: idea.limit_price,
     options: idea.options,
@@ -61,6 +66,9 @@ export function orderEcho(idea: RobbyIdea): OrderEcho | null {
     risks: idea.risks,
     qty: ticket?.qty ?? null,
     notional: ticket?.notional ?? null,
+    occ_symbol: ticket?.instrument === "option" ? ticket.symbol : null,
+    contracts: ticket?.contracts ?? null,
+    time_in_force: ticket?.time_in_force ?? null,
   };
 }
 
@@ -98,7 +106,10 @@ export function echoesMatch(a: OrderEcho, b: OrderEcho): boolean {
     a.thesis === b.thesis &&
     (a.risks ?? "") === (b.risks ?? "") &&
     shareKey(a.qty) === shareKey(b.qty) &&
-    moneyKey(a.notional) === moneyKey(b.notional)
+    moneyKey(a.notional) === moneyKey(b.notional) &&
+    (a.occ_symbol ?? null) === (b.occ_symbol ?? null) &&
+    (a.contracts ?? null) === (b.contracts ?? null) &&
+    (a.time_in_force ?? null) === (b.time_in_force ?? null)
   );
 }
 
@@ -113,7 +124,7 @@ function moneyKey(n: number | null): number | null {
 export function approveIdea(idea: RobbyIdea, echo: OrderEcho, actor: string, now: Date): DecideResult {
   if (idea.status === "expired" || isPastExpiry(idea, now)) return { ok: false, error: "expired" };
   if (idea.status !== "pending") return { ok: false, error: "not_pending" };
-  if (idea.account !== "mcp" || idea.instrument !== "equity" || idea.options) return { ok: false, error: "advice_only" };
+  if (idea.account !== "alpaca_paper") return { ok: false, error: "advice_only" };
   if (!canApprove(idea, now)) return { ok: false, error: "not_executable" };
   const current = orderEcho(idea);
   if (!current || !echoesMatch(current, echo)) return { ok: false, error: "order_mismatch" };
