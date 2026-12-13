@@ -41,7 +41,7 @@ function markSeen(us: Update[]) {
 
 function noticeFor(updates: Update[]): string {
   const lines = updates.map((u) => `${u.title}${u.body ? `: ${u.body}` : ""}`).join(" | ");
-  return `${NOTICE_PREFIX} from the build crew, not said by Dallin] ${lines} -- Tell Dallin about this now, briefly, in plain speech. If it needs something from him, say what.`;
+  return `${NOTICE_PREFIX} from the build crew, not said by Dallin] ${lines} -- Tell Dallin about this now, briefly, in plain speech. Start with the update itself, no greeting. If it needs something from him, say what.`;
 }
 
 /** Two soft tones, so an update is noticed without looking. */
@@ -350,6 +350,8 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         conversationToken: body.token,
         connectionType: "webrtc",
         clientTools,
+        // No spoken greeting: updates should lead straight with the update itself.
+        overrides: { agent: { firstMessage: "" } },
         dynamicVariables: { local_time: `${now} (Mountain Time)` },
       });
     } catch (e) {
