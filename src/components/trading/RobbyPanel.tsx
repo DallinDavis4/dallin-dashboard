@@ -385,7 +385,7 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
         <p className="mt-2 text-sm text-ink-dim">
           {lane === "paper"
             ? "Stocks, crypto, and options for the Alpaca paper account. Nothing is sent until you tap confirm."
-            : "Advice for the Robinhood accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab."}
+            : "Advice for the MCP and Individual accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab."}
         </p>
       </div>
       {error && <p className="text-sm text-red">{error}</p>}
@@ -459,7 +459,7 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
             </>
           ) : (
             <p className="text-sm text-ink-dim">
-              Confirm a paper idea here. The Alpaca account, positions, and order ticket are below. Chat stays on the Robinhood tab.
+              Confirm a paper idea here. The Alpaca account, positions, and order ticket are below. Chat stays on the advice tab.
             </p>
           )}
         </div>
