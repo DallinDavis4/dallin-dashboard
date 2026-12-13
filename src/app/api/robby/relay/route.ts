@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { generateText, isStepCount } from "ai";
 import { z } from "zod";
 import { RobbyError } from "@/lib/robby/errors";
+import { modelHistory } from "@/lib/robby/history";
 import { proposeIdeaTool } from "@/lib/robby/chat-tools";
 import { readJson, requireOwnerWrite, robbyFailure, robbyJson } from "@/lib/robby/http";
 import { gatewayConfigured, portfolioContext, robbyInstructions, robbyModel } from "@/lib/robby/prompt";
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
     const result = await generateText({
       model,
       instructions: robbyInstructions(portfolioContext(state.ideas, state.snapshot)),
-      messages: history.map((line) => ({ role: line.role, content: line.body })),
+      messages: modelHistory(history),
       maxOutputTokens: 1500,
       stopWhen: isStepCount(4),
       tools: { proposeIdea: proposeIdeaTool },
