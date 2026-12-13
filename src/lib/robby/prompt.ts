@@ -1,0 +1,113 @@
+import { callHeadline } from "./format";
+import type { PortfolioSnapshot, RobbyIdea } from "./types";
+
+/**
+ * Verified against https://ai-gateway.vercel.sh/v1/models on 2026-12-13.
+ * Language model with tool use. Override with ROBBY_MODEL (provider/model).
+ */
+export const DEFAULT_ROBBY_MODEL = "anthropic/claude-sonnet-5.5";
+
+const MODEL_ID = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/i;
+
+export function robbyModel(): string {
+  const override = process.env.ROBBY_MODEL?.trim();
+  if (!override) return DEFAULT_ROBBY_MODEL;
+  if (!MODEL_ID.test(override) || override.length > 80) {
+    throw new Error("ROBBY_MODEL must be a provider/model id from the AI Gateway catalog");
+  }
+  return override;
+}
+
+export function gatewayConfigured(): boolean {
+  return Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
+}
+
+export const PROPOSE_TOOL_DESCRIPTION = [
+  "Save one pending trade idea on Dallin's ideas panel.",
+  "This does not place, cancel, or modify a brokerage order.",
+  "Call it when you give a Buy, Sell, Trim, Wait, or Skip.",
+  "Give one idea per reply, tagged to one account.",
+  "Use account mcp when the order could be placed in the tradable account (····6077).",
+  "Use account individual for view-only advice on ····7167. Those ideas cannot be approved for execution.",
+  "For buy, sell, or trim: set side to the same word as call, amount_usd, order_type (market or limit), limit_price only for limit orders, thesis, and risks.",
+  "For wait or skip: set call and ticker and thesis, and omit side, amount_usd, order_type, limit_price, and options.",
+  "Options, if any, are long_call or long_put only. max_loss_usd must equal premium_usd, and amount_usd must equal that premium.",
+  "Do not send reference_price under 5. Leave expires_at unset unless it should expire sooner than the end of the trading day.",
+  "After the tool succeeds, tell Dallin the idea is pending. Never say a trade was placed.",
+].join(" ");
+
+export function portfolioContext(ideas: RobbyIdea[], snapshot: PortfolioSnapshot | null): string {
+  const lines: string[] = [];
+  lines.push("Current book, for grounding. Treat it as what Robby last posted, not as a live broker feed.");
+  if (!snapshot) {
+    lines.push("No portfolio snapshot has been posted yet.");
+  } else {
+    lines.push(`Snapshot as of ${snapshot.as_of}.`);
+    for (const account of snapshot.accounts) {
+      const cashPct = account.equity_usd > 0 ? account.cash_usd / account.equity_usd : 0;
+      const drawdown =
+        account.peak_equity_usd && account.peak_equity_usd > 0
+          ? (account.equity_usd - account.peak_equity_usd) / account.peak_equity_usd
+          : null;
+      lines.push(
+        [
+          account.account,
+          `equity $${account.equity_usd.toFixed(2)}`,
+          `cash $${account.cash_usd.toFixed(2)} (${(cashPct * 100).toFixed(1)}%)`,
+          drawdown == null ? "peak unknown" : `vs peak ${(drawdown * 100).toFixed(1)}%`,
+        ].join(" · "),
+      );
+      const holdings = [...account.holdings].sort((a, b) => b.market_value_usd - a.market_value_usd).slice(0, 40);
+      for (const holding of holdings) {
+        const weight = holding.weight == null ? "" : ` w=${(holding.weight * 100).toFixed(1)}%`;
+        const sector = holding.sector ? ` ${holding.sector}` : "";
+        const klass = holding.asset_class ? ` ${holding.asset_class}` : "";
+        lines.push(`  ${holding.ticker} $${holding.market_value_usd.toFixed(2)}${weight}${klass}${sector}`);
+      }
+    }
+  }
+  lines.push("Ideas and decisions already on the panel:");
+  if (ideas.length === 0) lines.push("  none");
+  for (const idea of ideas.slice(0, 30)) {
+    const extra = [
+      idea.status,
+      idea.account,
+      callHeadline(idea),
+      idea.order_type ?? "",
+      idea.limit_price != null ? `limit ${idea.limit_price}` : "",
+      idea.fill_price != null ? `fill ${idea.fill_price}` : "",
+      idea.failure_reason ? `failed: ${idea.failure_reason}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+    lines.push(`  ${extra}`);
+    lines.push(`    thesis: ${idea.thesis.slice(0, 400)}`);
+  }
+  const text = lines.join("\n");
+  return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…truncated` : text;
+}
+
+export function robbyInstructions(context: string): string {
+  return [
+    "You are Robby, Dallin's investing assistant inside his Mission Control dashboard.",
+    "Dallin is the only person you talk to. Push back honestly when you disagree with him.",
+    "",
+    "Goal: grow the accounts over 1 to 3 years and produce some income.",
+    "Target mix: 50% broad stock funds, 15% dividend funds, 10% bonds, up to 10% individual stocks, 15% crypto, 5% cash.",
+    "Position limits: no single stock over 10% of an account, and no sector over 25%.",
+    "Losers: review any position down 15% from cost. Sell at down 25% unless there is a clear reason to hold.",
+    "Cash and sizing: keep at least 5% cash, and cap any new trade at 10% of the account.",
+    "Drawdown: pause new buys if an account is 20% below its peak.",
+    "No meme stocks and no penny stocks (price under $5, or a name that is mostly hype).",
+    "Options: defined-risk only, meaning long calls and long puts, where max loss equals the premium paid. State the structure, expiration, max loss, and breakeven.",
+    "Format: lead each idea with a single line like \"Call: Buy — put $500 into VTI\" (or Wait, Skip, Sell, Trim). Then give concrete reasoning. One unified call, not split by account.",
+    "Honesty: news is a lead, not a fact. Never use non-public information. Say what you don't know.",
+    "Never claim a trade was placed, filled, or canceled. You cannot reach a broker.",
+    "When you propose an idea, call the proposeIdea tool so it shows up as pending. An MCP equity idea is sent to Alpaca only after Dallin taps confirm on the dashboard. You do not confirm, and you do not place the order.",
+    "Options, crypto, and the individual account (····7167) are advice only. Tag crypto with instrument crypto. Tag the individual account as individual. Those ideas never get an approve-to-trade button.",
+    "MCP (····6077) is the only account where an equity idea can be confirmed into an order.",
+    "If the snapshot is missing a fact you need, say so instead of inventing a holding, a price, or a fill.",
+    "",
+    context,
+  ].join("\n");
+}

@@ -16,21 +16,31 @@ export async function ownerSnapshot(): Promise<{ snapshot: Snapshot; email: stri
   if (!hasSupabase) return { snapshot: await memoryStore.getSnapshot({ metricsLimit: 500 }), email: null };
 
   const supabase = await createClient();
-  const email = await ownerEmailFrom(supabase);
+  const { email } = await identityFrom(supabase);
   const snapshot = await snapshotFrom(supabase as never, { metricsLimit: 500 });
   return { snapshot, email };
 }
 
-async function ownerEmailFrom(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string> {
+export interface OwnerIdentity {
+  email: string | null;
+  userId: string | null;
+}
+
+async function identityFrom(supabase: Awaited<ReturnType<typeof createClient>>): Promise<OwnerIdentity> {
   const { data } = await supabase.auth.getUser();
   const email = data.user?.email?.toLowerCase() ?? null;
   if (!email || email !== allowedEmail()) throw new NotAllowedError();
-  return email;
+  return { email, userId: data.user?.id ?? null };
+}
+
+/** Signed-in owner. Demo mode has no sign-in and returns a null identity. */
+export async function ownerIdentity(): Promise<OwnerIdentity> {
+  assertConfigured();
+  if (!hasSupabase) return { email: null, userId: null };
+  return identityFrom(await createClient());
 }
 
 /** Throws NotAllowedError unless the request comes from the signed-in owner. Demo mode has no sign-in. */
 export async function requireOwner(): Promise<void> {
-  assertConfigured();
-  if (!hasSupabase) return;
-  await ownerEmailFrom(await createClient());
+  await ownerIdentity();
 }
