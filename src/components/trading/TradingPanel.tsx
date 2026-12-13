@@ -13,6 +13,7 @@ import {
   usd,
 } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
+import { MarketChart } from "./MarketChart";
 import { NewsFeed } from "./NewsFeed";
 
 const field =
@@ -132,6 +133,7 @@ export function TradingPanel() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">
+          <MarketChart />
           <div className="glass hud p-4">
             <div className="label mb-2">Positions</div>
             {positions.length === 0 ? (
