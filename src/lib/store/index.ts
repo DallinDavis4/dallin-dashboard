@@ -33,6 +33,7 @@ export interface RecordMetricInput {
 export interface Store {
   getSnapshot(opts?: { activityLimit?: number; metricsLimit?: number }): Promise<Snapshot>;
   upsertCard(input: UpsertCardInput, agent: string): Promise<Card>;
+  deleteCard(key: string): Promise<void>;
   postActivity(input: PostActivityInput, agent: string): Promise<Activity>;
   recordMetric(input: RecordMetricInput): Promise<MetricReading>;
   setAgentStatus(agent: string, status: AgentStatus): Promise<void>;

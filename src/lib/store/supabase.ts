@@ -59,6 +59,11 @@ export const supabaseStore: Store = {
     return data as Card;
   },
 
+  async deleteCard(key) {
+    const { error } = await supabaseAdmin().from("cards").delete().eq("key", key);
+    if (error) fail("delete card", error);
+  },
+
   async postActivity(input, agent) {
     const { data, error } = await supabaseAdmin()
       .from("activity")
