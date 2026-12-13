@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       throw new RobbyError(error instanceof Error ? error.message : "bad model", 500);
     }
 
-    await addChat(who.key, { id: crypto.randomUUID(), role: "user", body: parsed.data.message, created_at: new Date().toISOString() });
+    await addChat(who.key, { id: crypto.randomUUID(), role: "user", body: parsed.data.message, kind: "chat", created_at: new Date().toISOString() });
     const [history, state] = await Promise.all([listChat(who.key), loadState()]);
 
     const result = await generateText({
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     const usedTool = result.steps.some((step) => step.toolCalls.length > 0);
     const reply = (result.text.trim() || (usedTool ? "I added that as a pending idea. No trade has been placed." : "")).slice(0, 8000);
     if (!reply) throw new RobbyError("Robby had no answer. Try again.", 502);
-    await addChat(who.key, { id: crypto.randomUUID(), role: "assistant", body: reply, created_at: new Date().toISOString() });
+    await addChat(who.key, { id: crypto.randomUUID(), role: "assistant", body: reply, kind: "chat", created_at: new Date().toISOString() });
     return robbyJson({ reply });
   } catch (error) {
     return robbyFailure(error);

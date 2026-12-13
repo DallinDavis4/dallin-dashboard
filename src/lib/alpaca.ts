@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { isDemoMode } from "@/lib/env";
+import { liveOrderCapUsd, orderCapUsd } from "@/lib/order-cap";
 
 /**
  * Alpaca brokerage, server side only. Keys live in Vercel env vars and never reach the browser.
@@ -16,10 +17,17 @@ export function hasAlpaca(): boolean {
   return Boolean(process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET_KEY);
 }
 
-/** Largest single order, in dollars. A guard against a misheard or mistyped amount. */
+/** Largest single live order, in dollars. Paper orders use effectiveOrderCapUsd. */
 export function maxOrderUsd(): number {
-  const n = Number(process.env.ALPACA_MAX_ORDER_USD);
-  return Number.isFinite(n) && n > 0 ? n : 1000;
+  return liveOrderCapUsd(process.env.ALPACA_MAX_ORDER_USD);
+}
+
+/** Paper cap when ALPACA_ENV is not exactly live. Live keeps maxOrderUsd. */
+export function effectiveOrderCapUsd(): number {
+  return orderCapUsd(tradingMode(), {
+    live: process.env.ALPACA_MAX_ORDER_USD,
+    paper: process.env.ALPACA_PAPER_MAX_ORDER_USD,
+  });
 }
 
 /** Local demo mode only: point at a fake Alpaca for tests. Ignored in production. */
@@ -82,6 +90,7 @@ export type Position = {
   unrealized_pl: number;
   unrealized_plpc: number;
   day_pl: number;
+  asset_class: string | null;
 };
 export type Order = {
   id: string;
@@ -126,6 +135,7 @@ export async function getPositions(): Promise<Position[]> {
     unrealized_pl: num(p.unrealized_pl) ?? 0,
     unrealized_plpc: num(p.unrealized_plpc) ?? 0,
     day_pl: num(p.unrealized_intraday_pl) ?? 0,
+    asset_class: p.asset_class ?? null,
   }));
 }
 
@@ -208,7 +218,7 @@ export async function previewOrder(o: OrderInput): Promise<OrderPreview> {
   const [price, clock] = await Promise.all([o.type === "limit" ? Promise.resolve(o.limit_price!) : latestPrice(o.symbol), getClock()]);
   const estimated = o.notional ?? (price !== null && o.qty !== undefined ? price * o.qty : null);
   if (estimated === null) throw new AlpacaError(`Couldn't get a price for ${o.symbol}. Check the ticker, or use a limit price.`, 400);
-  const max = maxOrderUsd();
+  const max = effectiveOrderCapUsd();
   if (estimated > max) {
     throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
   }
@@ -229,6 +239,60 @@ export async function placeOrder(o: OrderInput): Promise<Order> {
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
+const cryptoPair = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{2,10}\/USD$/, "Use a pair like BTC/USD");
+
+export const cryptoOrderInput = z
+  .object({
+    symbol: cryptoPair,
+    side: z.enum(["buy", "sell"]),
+    type: z.enum(["market", "limit"]).default("market"),
+    qty: z.number().positive().max(1_000_000).optional(),
+    notional: z.number().positive().max(10_000_000).optional(),
+    limit_price: z.number().positive().max(10_000_000).optional(),
+  })
+  .refine((o) => (o.qty === undefined) !== (o.notional === undefined), { message: "Give coins or dollars, not both" })
+  .refine((o) => o.type !== "limit" || (o.limit_price !== undefined && o.qty !== undefined), {
+    message: "A crypto limit order needs a coin quantity and a limit price",
+  })
+  .refine((o) => o.notional === undefined || o.type === "market", { message: "Dollar amounts work with market orders only" });
+export type CryptoOrderInput = z.infer<typeof cryptoOrderInput>;
+
+async function latestCryptoPrice(symbol: string): Promise<number | null> {
+  try {
+    const r = await call<{ trades?: Record<string, { p?: number }> }>(
+      dataBase(),
+      `/v1beta3/crypto/us/latest/trades?symbols=${encodeURIComponent(symbol)}`,
+    );
+    const price = r.trades?.[symbol]?.p;
+    return typeof price === "number" ? price : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Crypto orders use gtc. Alpaca rejects time_in_force day for these pairs. */
+export async function placeCryptoOrder(o: CryptoOrderInput): Promise<Order> {
+  const price = o.limit_price ?? (o.notional === undefined ? await latestCryptoPrice(o.symbol) : null);
+  const estimated = o.notional ?? (price !== null && o.qty !== undefined ? price * o.qty : null);
+  if (estimated === null) throw new AlpacaError(`Couldn't price ${o.symbol}. Use a dollar amount or a limit.`, 400);
+  const max = effectiveOrderCapUsd();
+  if (estimated > max) throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  const body: Record<string, string> = {
+    symbol: o.symbol,
+    side: o.side,
+    type: o.type,
+    time_in_force: "gtc",
+  };
+  if (o.qty !== undefined) body.qty = String(o.qty);
+  if (o.notional !== undefined) body.notional = o.notional.toFixed(2);
+  if (o.limit_price !== undefined) body.limit_price = String(o.limit_price);
+  return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
 /** A long option bought to open, always a limit order. Contract is an OCC symbol like AAPL261218C00200000. */
 export const optionOrderInput = z.object({
   asset: z.literal("option"),
@@ -236,7 +300,7 @@ export const optionOrderInput = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z]{1,5}\d{6}[CP]\d{8}$/, "Use an option contract symbol"),
+    .regex(/^[A-Z]{1,6}\d{6}[CP]\d{8}$/, "Use an option contract symbol"),
   side: z.literal("buy"),
   qty: z.coerce.number().int().min(1).max(100),
   limit_price: z.coerce.number().positive().max(100_000),
@@ -247,7 +311,7 @@ export type OptionPreview = OptionOrderInput & { mode: TradingMode; price: numbe
 export async function previewOptionOrder(o: OptionOrderInput): Promise<OptionPreview> {
   const clock = await getClock();
   const estimated = o.limit_price * 100 * o.qty;
-  const max = maxOrderUsd();
+  const max = effectiveOrderCapUsd();
   if (estimated > max) {
     throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
   }
@@ -266,6 +330,68 @@ export async function placeOptionOrder(o: OptionOrderInput): Promise<Order> {
     position_intent: "buy_to_open",
   };
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
+/** Buy to open or sell to close. The sell path is only used after a position check. */
+export async function placeDefinedRiskOption(o: { symbol: string; side: "buy" | "sell"; qty: number; limit_price: number }): Promise<Order> {
+  const estimated = o.limit_price * 100 * o.qty;
+  const max = effectiveOrderCapUsd();
+  if (estimated > max) throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  const body: Record<string, string> = {
+    symbol: o.symbol,
+    side: o.side,
+    type: "limit",
+    time_in_force: "day",
+    qty: String(o.qty),
+    limit_price: String(o.limit_price),
+    position_intent: o.side === "buy" ? "buy_to_open" : "sell_to_close",
+  };
+  return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
+export function positionKey(symbol: string): string {
+  return symbol.toUpperCase().replaceAll("/", "");
+}
+
+/** Long size available to sell. A short counts as no long, so a sell cannot add to it. */
+export async function longPosition(symbol: string): Promise<{ qty: number; market_value: number } | null> {
+  const positions = await getPositions();
+  const key = positionKey(symbol);
+  const hit = positions.find((p) => positionKey(p.symbol) === key);
+  if (!hit || hit.side !== "long" || hit.qty <= 0) return null;
+  return { qty: hit.qty, market_value: Math.abs(hit.market_value) };
+}
+
+export interface AlpacaBook {
+  mode: TradingMode;
+  equity: number;
+  cash: number;
+  buying_power: number;
+  options_approved_level: number | null;
+  options_trading_level: number | null;
+  trading_blocked: boolean;
+  positions: Position[];
+  orders: Order[];
+}
+
+/** Read-only view of the connected account. The payload has no API keys. */
+export async function getAlpacaBook(): Promise<AlpacaBook> {
+  const [raw, positions, orders] = await Promise.all([
+    call<Record<string, string | number | boolean | null>>(tradingBase(), "/v2/account"),
+    getPositions(),
+    getOrders(),
+  ]);
+  return {
+    mode: tradingMode(),
+    equity: num(raw.equity) ?? 0,
+    cash: num(raw.cash) ?? 0,
+    buying_power: num(raw.buying_power) ?? 0,
+    options_approved_level: num(raw.options_approved_level),
+    options_trading_level: num(raw.options_trading_level),
+    trading_blocked: Boolean(raw.trading_blocked || raw.account_blocked),
+    positions,
+    orders: orders.slice(0, 30),
+  };
 }
 
 export async function cancelOrder(id: string): Promise<void> {

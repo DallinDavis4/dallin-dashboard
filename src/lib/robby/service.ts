@@ -1,9 +1,10 @@
 import "server-only";
-import { hasAlpaca, maxOrderUsd, tradingMode } from "@/lib/alpaca";
+import { hasAlpaca, tradingMode, effectiveOrderCapUsd } from "@/lib/alpaca";
+import { paperOrderCapUsd } from "@/lib/order-cap";
 import { allowedEmail, hasSupabase } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { assertCanSend, placeConfirmedEquity } from "./broker";
-import { equityTicket } from "./equity-order";
+import { tradeTicket } from "./trade-ticket";
 import { approveIdea, decideMessage, decideStatus, isPastExpiry, rejectIdea, reportResult } from "./decide";
 import { RobbyError } from "./errors";
 import { getRobbyStore, newId } from "./store";
@@ -33,6 +34,9 @@ function fresh(draft: IdeaDraft, source: RobbySource, now: Date): RobbyIdea {
     reference_price: draft.reference_price,
     expires_at: draft.expires_at,
     instrument: draft.instrument,
+    occ_symbol: draft.occ_symbol,
+    contracts: draft.contracts,
+    order_qty: draft.order_qty,
     status: "pending",
     approval: null,
     approved_by: null,
@@ -66,6 +70,9 @@ function replacePending(existing: RobbyIdea, draft: IdeaDraft, now: Date): Robby
     reference_price: draft.reference_price,
     expires_at: draft.expires_at,
     instrument: draft.instrument,
+    occ_symbol: draft.occ_symbol,
+    contracts: draft.contracts,
+    order_qty: draft.order_qty,
     client_key: draft.client_key ?? existing.client_key,
     updated_at: now.toISOString(),
   };
@@ -85,7 +92,13 @@ export async function loadState(): Promise<RobbyState> {
     ideas,
     snapshot,
     server_time: now.toISOString(),
-    trading: { mode: tradingMode(), max_order_usd: maxOrderUsd(), connected: hasAlpaca() },
+    trading: {
+      mode: tradingMode(),
+      max_order_usd: effectiveOrderCapUsd(),
+      paper_max_order_usd: paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD),
+      connected: hasAlpaca(),
+    },
+    weekly: null,
   };
 }
 
@@ -155,9 +168,9 @@ export async function approveOwned(id: string, echo: OrderEcho, actor: string, e
   const idea = await store.getIdea(id);
   if (!idea) throw new RobbyError("Idea not found", 404);
   const next = applyDecision(approveIdea(idea, echo, actor, now));
-  const ticket = equityTicket(next);
+  const ticket = tradeTicket(next);
   if (!ticket) throw new RobbyError("This idea is advice only", 403);
-  assertCanSend(ticket, email);
+  await assertCanSend(ticket, email);
   const saved = await transitionDecision(id, next, idea.status);
   return placeConfirmedEquity(saved, email);
 }
@@ -210,8 +223,16 @@ export async function ownerChatKey(): Promise<string> {
   return user.id;
 }
 
+export async function latestWeekly(userKey: string): Promise<ChatLine | null> {
+  const lines = await getRobbyStore().listMessages(userKey, 200);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].kind === "weekly_recap") return lines[i];
+  }
+  return null;
+}
+
 export async function listChat(userKey: string): Promise<ChatLine[]> {
-  return getRobbyStore().listMessages(userKey, 200);
+  return (await getRobbyStore().listMessages(userKey, 200)).filter((line) => line.kind !== "weekly_recap");
 }
 
 export async function addChat(userKey: string, line: ChatLine): Promise<void> {

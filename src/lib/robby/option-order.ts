@@ -1,16 +1,19 @@
+import { occMatches, parseOcc } from "./occ";
 import type { RobbyIdea } from "./types";
 
-/** The long option a confirm tap would buy to open. Always a limit order at the idea's premium. */
+/** A defined-risk option: buy to open, or sell to close. Limit orders only. */
 export interface OptionTicket {
   symbol: string;
+  side: "buy" | "sell";
   qty: number;
   limit_price: number;
+  premium_usd: number;
   label: string;
 }
 
-const OPTION_ROOT = /^[A-Z]{1,5}$/;
+const OPTION_ROOT = /^[A-Z]{1,6}$/;
 
-/** OCC contract symbol, for example AAPL261218C00200000. */
+/** OCC contract symbol, for example CSCO270416C00110000. */
 export function occSymbol(ticker: string, expiration: string, kind: "C" | "P", strike: number): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiration);
   if (!m || !OPTION_ROOT.test(ticker)) return null;
@@ -19,19 +22,36 @@ export function occSymbol(ticker: string, expiration: string, kind: "C" | "P", s
   return `${ticker}${m[1].slice(2)}${m[2]}${m[3]}${kind}${String(strikeThousandths).padStart(8, "0")}`;
 }
 
-/** Null when this idea cannot be bought as an option: only MCP long calls and puts to open. */
-export function optionTicket(idea: Pick<RobbyIdea, "ticker" | "account" | "instrument" | "call" | "options">): OptionTicket | null {
+/** Null unless this is an Alpaca-paper long call or put with an OCC symbol that matches the terms. */
+export function optionTicket(
+  idea: Pick<RobbyIdea, "ticker" | "account" | "instrument" | "call" | "side" | "options" | "occ_symbol" | "contracts" | "limit_price" | "order_type">,
+): OptionTicket | null {
   const o = idea.options;
-  if (idea.account !== "mcp" || idea.instrument !== "option" || !o || idea.call !== "buy") return null;
-  const symbol = occSymbol(idea.ticker, o.expiration, o.structure === "long_call" ? "C" : "P", o.strike);
-  if (!symbol || o.contracts < 1 || !Number.isInteger(o.contracts)) return null;
-  const limit = Math.round((o.premium_usd / o.contracts / 100) * 100) / 100;
+  if (idea.account !== "alpaca_paper" || idea.instrument !== "option" || !o) return null;
+  if (idea.call !== "buy" && idea.call !== "sell" && idea.call !== "trim") return null;
+  if (idea.order_type != null && idea.order_type !== "limit") return null;
+  const contracts = idea.contracts ?? o.contracts;
+  if (!Number.isInteger(contracts) || contracts < 1) return null;
+  const kind = o.structure === "long_call" ? "C" : "P";
+  const derived = occSymbol(idea.ticker, o.expiration, kind, o.strike);
+  const symbol = (idea.occ_symbol ?? derived)?.toUpperCase() ?? null;
+  if (!symbol || !derived || symbol !== derived) return null;
+  if (!parseOcc(symbol) || !occMatches({ symbol, underlying: idea.ticker, expiration: o.expiration, strike: o.strike, structure: o.structure })) {
+    return null;
+  }
+  const limit = idea.limit_price ?? Math.round((o.premium_usd / contracts / 100) * 100) / 100;
   if (limit <= 0) return null;
+  const premium = Math.round(limit * 100 * contracts * 100) / 100;
+  if (Math.abs(premium - o.premium_usd) > 0.05 && idea.limit_price != null) return null;
+  const side = idea.call === "buy" ? "buy" : "sell";
   const name = o.structure === "long_call" ? "call" : "put";
+  const verb = side === "buy" ? "Buy to open" : "Sell to close";
   return {
     symbol,
-    qty: o.contracts,
+    side,
+    qty: contracts,
     limit_price: limit,
-    label: `Buy ${o.contracts} ${idea.ticker} $${o.strike} ${name}${o.contracts === 1 ? "" : "s"} exp ${o.expiration} at ${limit.toFixed(2)} limit`,
+    premium_usd: premium,
+    label: `${verb} ${contracts} ${idea.ticker} $${o.strike} ${name}${contracts === 1 ? "" : "s"} exp ${o.expiration} at ${limit.toFixed(2)} limit`,
   };
 }
