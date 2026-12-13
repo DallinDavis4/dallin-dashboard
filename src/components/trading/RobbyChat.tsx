@@ -12,6 +12,17 @@ function textOf(message: UIMessage): string {
     .trim();
 }
 
+/** useChat gives the raw response text for a failed request, which is JSON like {"error":"..."}. */
+function friendly(message: string): string {
+  try {
+    const parsed = JSON.parse(message) as { error?: unknown };
+    if (typeof parsed.error === "string" && parsed.error) return parsed.error;
+  } catch {
+    // not JSON: use as is
+  }
+  return message || "Robby couldn't answer. Try again.";
+}
+
 function ChatThread({
   initial,
   gateway,
@@ -99,7 +110,7 @@ function ChatThread({
           Chat needs an AI Gateway key. Set <span className="font-mono text-ink">AI_GATEWAY_API_KEY</span> locally, or deploy on Vercel so OIDC can authenticate.
         </p>
       )}
-      {error && <p className="mt-2 text-sm text-red">{error.message || "Robby couldn't answer. Try again."}</p>}
+      {error && <p className="mt-2 text-sm text-red">{friendly(error.message)}</p>}
       <form
         className="mt-3 flex gap-2"
         onSubmit={(event) => {

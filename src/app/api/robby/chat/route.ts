@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { RobbyError } from "@/lib/robby/errors";
 import { readJson, requireOwnerRead, requireOwnerWrite, robbyFailure, robbyJson } from "@/lib/robby/http";
+import { chatErrorMessage, modelHistory } from "@/lib/robby/history";
 import { proposeIdeaTool } from "@/lib/robby/chat-tools";
 import { gatewayConfigured, portfolioContext, robbyInstructions, robbyModel } from "@/lib/robby/prompt";
 import { formatIssues } from "@/lib/robby/schema";
@@ -84,7 +85,7 @@ export async function POST(req: Request) {
     const result = streamText({
       model,
       instructions: robbyInstructions(portfolioContext(state.ideas, state.snapshot)),
-      messages: history.map((line) => ({ role: line.role, content: line.body })),
+      messages: modelHistory(history),
       maxOutputTokens: 1500,
       stopWhen: isStepCount(4),
       tools: {
@@ -95,6 +96,7 @@ export async function POST(req: Request) {
     return createUIMessageStreamResponse({
       stream: toUIMessageStream({
         stream: result.stream,
+        onError: chatErrorMessage,
         onEnd: async ({ messages }) => {
           try {
             const assistant = [...messages].reverse().find((item) => item.role === "assistant");
