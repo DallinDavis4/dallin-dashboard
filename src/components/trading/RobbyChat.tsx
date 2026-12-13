@@ -53,7 +53,7 @@ function ChatThread({
       const data = (await res.json()) as { messages?: UIMessage[] };
       const server = data.messages ?? [];
       setMessages((current) => (server.length >= current.length ? server : current));
-    }, 20_000);
+    }, 5_000);
     return () => clearInterval(timer);
   }, [status, setMessages]);
 
