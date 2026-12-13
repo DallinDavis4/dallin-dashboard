@@ -13,6 +13,7 @@ import {
   usd,
 } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
+import { NewsFeed } from "./NewsFeed";
 
 const field =
   "w-full rounded-sm border border-edge bg-black/30 px-3 py-2 font-mono text-sm text-ink outline-none focus:border-cyan/70 focus:ring-1 focus:ring-cyan/40";
@@ -204,6 +205,8 @@ export function TradingPanel() {
 
         <OrderTicket maxUsd={data.max_order_usd} />
       </div>
+
+      <NewsFeed />
     </section>
   );
 }
