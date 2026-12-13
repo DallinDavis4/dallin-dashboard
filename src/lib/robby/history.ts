@@ -22,7 +22,7 @@ export function chatErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   console.error("[robby] chat stream", raw.slice(0, 300));
   if (/rate.?limit|429/i.test(raw)) return "Robby is being rate limited. Try again in a minute.";
-  if (/credit|billing|payment|402/i.test(raw)) return "The AI Gateway account is out of credit.";
+  if (/credit|billing|payment|402/i.test(raw)) return "The Vercel AI Gateway is out of credit. Add credit in the Vercel dashboard under AI Gateway, then Credits, for the team that hosts this dashboard.";
   if (/api key|unauthori[sz]ed|oidc|authentication|401|403/i.test(raw)) return "The AI Gateway key was rejected. Check AI_GATEWAY_API_KEY.";
   if (/model/i.test(raw) && /not found|unknown|invalid|404/i.test(raw)) return "The Robby model isn't available on the AI Gateway.";
   return "Robby couldn't answer. Try again.";
