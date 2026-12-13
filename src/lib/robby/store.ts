@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { hasSupabase, assertConfigured } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { migrationWriteError } from "./db-error";
 import { optionsSchema } from "./schema";
 import type { ChatLine, OptionsStructure, OrderSnapshot, PortfolioSnapshot, RobbyIdea, RobbyStatus } from "./types";
 
@@ -197,6 +198,8 @@ function toRow(idea: RobbyIdea) {
 }
 
 function fail(what: string, error: { message: string; code?: string }): never {
+  const mapped = migrationWriteError(error);
+  if (mapped) throw mapped;
   const err = new Error(`${what}: ${error.message}`) as Error & { code?: string };
   err.code = error.code;
   throw err;
