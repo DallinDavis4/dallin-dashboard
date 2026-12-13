@@ -24,7 +24,13 @@ export async function sendMagicLink(_prev: LoginState, form: FormData): Promise<
     email,
     options: { emailRedirectTo: `${origin}/auth/callback`, shouldCreateUser: true },
   });
-  if (error) return { error: "Could not send the link. Try again in a minute." };
+  if (error) {
+    // Supabase's built-in mailer sends only a few sign-in emails an hour.
+    if (error.status === 429 || error.code === "over_email_send_rate_limit") {
+      return { email, error: "Too many sign-in emails for now: Supabase sends only a couple an hour. Use your password, or try again in about an hour." };
+    }
+    return { email, error: "Could not send the link. Try again in a minute." };
+  }
   return { sent: true, email };
 }
 
