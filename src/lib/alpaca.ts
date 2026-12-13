@@ -38,6 +38,11 @@ function tradingBase(): string {
   if (t) return t;
   return tradingMode() === "live" ? "https://api.alpaca.markets" : "https://paper-api.alpaca.markets";
 }
+
+/** The brokerage host this process will call. Autonomous paper orders require the paper host. */
+export function tradingBaseUrl(): string {
+  return tradingBase();
+}
 const dataBase = () => testUrl() ?? "https://data.alpaca.markets";
 
 export class AlpacaError extends Error {
@@ -225,7 +230,7 @@ export async function previewOrder(o: OrderInput): Promise<OrderPreview> {
   return { ...o, mode: tradingMode(), price, estimated_usd: estimated, market_open: clock.is_open };
 }
 
-export async function placeOrder(o: OrderInput): Promise<Order> {
+export async function placeOrder(o: OrderInput, clientOrderId?: string): Promise<Order> {
   await previewOrder(o); // limits are checked again at send time, never trusted from the browser
   const body: Record<string, string> = {
     symbol: o.symbol,
@@ -236,6 +241,7 @@ export async function placeOrder(o: OrderInput): Promise<Order> {
   if (o.qty !== undefined) body.qty = String(o.qty);
   if (o.notional !== undefined) body.notional = o.notional.toFixed(2);
   if (o.limit_price !== undefined) body.limit_price = String(o.limit_price);
+  if (clientOrderId) body.client_order_id = clientOrderId;
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
@@ -275,7 +281,7 @@ async function latestCryptoPrice(symbol: string): Promise<number | null> {
 }
 
 /** Crypto orders use gtc. Alpaca rejects time_in_force day for these pairs. */
-export async function placeCryptoOrder(o: CryptoOrderInput): Promise<Order> {
+export async function placeCryptoOrder(o: CryptoOrderInput, clientOrderId?: string): Promise<Order> {
   const price = o.limit_price ?? (o.notional === undefined ? await latestCryptoPrice(o.symbol) : null);
   const estimated = o.notional ?? (price !== null && o.qty !== undefined ? price * o.qty : null);
   if (estimated === null) throw new AlpacaError(`Couldn't price ${o.symbol}. Use a dollar amount or a limit.`, 400);
@@ -290,6 +296,7 @@ export async function placeCryptoOrder(o: CryptoOrderInput): Promise<Order> {
   if (o.qty !== undefined) body.qty = String(o.qty);
   if (o.notional !== undefined) body.notional = o.notional.toFixed(2);
   if (o.limit_price !== undefined) body.limit_price = String(o.limit_price);
+  if (clientOrderId) body.client_order_id = clientOrderId;
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
@@ -333,7 +340,7 @@ export async function placeOptionOrder(o: OptionOrderInput): Promise<Order> {
 }
 
 /** Buy to open or sell to close. The sell path is only used after a position check. */
-export async function placeDefinedRiskOption(o: { symbol: string; side: "buy" | "sell"; qty: number; limit_price: number }): Promise<Order> {
+export async function placeDefinedRiskOption(o: { symbol: string; side: "buy" | "sell"; qty: number; limit_price: number }, clientOrderId?: string): Promise<Order> {
   const estimated = o.limit_price * 100 * o.qty;
   const max = effectiveOrderCapUsd();
   if (estimated > max) throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
@@ -346,7 +353,19 @@ export async function placeDefinedRiskOption(o: { symbol: string; side: "buy" | 
     limit_price: String(o.limit_price),
     position_intent: o.side === "buy" ? "buy_to_open" : "sell_to_close",
   };
+  if (clientOrderId) body.client_order_id = clientOrderId;
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
+export async function markPrice(symbol: string, instrument: "equity" | "crypto"): Promise<number | null> {
+  return instrument === "crypto" ? latestCryptoPrice(symbol) : latestPrice(symbol);
+}
+
+export async function getOrderByClientOrderId(id: string): Promise<Order> {
+  if (!/^[A-Za-z0-9_-]{1,48}$/.test(id)) throw new AlpacaError("Unknown order", 400);
+  return toOrder(
+    await call<Record<string, string | null>>(tradingBase(), `/v2/orders:by_client_order_id?client_order_id=${encodeURIComponent(id)}`),
+  );
 }
 
 export function positionKey(symbol: string): string {

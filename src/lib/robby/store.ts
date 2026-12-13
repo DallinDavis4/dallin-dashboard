@@ -10,6 +10,7 @@ export interface RobbyStore {
   listIdeas(limit: number): Promise<RobbyIdea[]>;
   getIdea(id: string): Promise<RobbyIdea | null>;
   findByClientKey(key: string): Promise<RobbyIdea | null>;
+  findByAlpacaOrderId(orderId: string): Promise<RobbyIdea | null>;
   insertIdea(idea: RobbyIdea): Promise<RobbyIdea>;
   /** Writes `next` only when the row is still in `from`. Returns null if someone else moved it. */
   transition(from: RobbyStatus, next: RobbyIdea): Promise<RobbyIdea | null>;
@@ -62,6 +63,12 @@ const memoryStore: RobbyStore = {
   async findByClientKey(key) {
     for (const idea of memory().ideas.values()) {
       if (idea.client_key === key) return cloneIdea(idea);
+    }
+    return null;
+  },
+  async findByAlpacaOrderId(orderId) {
+    for (const idea of memory().ideas.values()) {
+      if (idea.alpaca_order_id === orderId) return cloneIdea(idea);
     }
     return null;
   },
@@ -124,7 +131,7 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
   return {
     id: String(row.id),
     client_key: row.client_key == null ? null : String(row.client_key),
-    source: row.source === "chat" ? "chat" : "robby",
+    source: row.source === "chat" || row.source === "auto" ? row.source : "robby",
     ticker: String(row.ticker),
     account: row.account === "individual" || row.account === "alpaca_paper" ? row.account : "mcp",
     call: row.call as RobbyIdea["call"],
@@ -229,6 +236,11 @@ const supabaseStore: RobbyStore = {
   async findByClientKey(key) {
     const { data, error } = await db().from("robby_ideas").select("*").eq("client_key", key).maybeSingle();
     if (error) fail("find idea", error);
+    return data ? fromRow(data as Record<string, unknown>) : null;
+  },
+  async findByAlpacaOrderId(orderId) {
+    const { data, error } = await db().from("robby_ideas").select("*").eq("alpaca_order_id", orderId).maybeSingle();
+    if (error) fail("find order", error);
     return data ? fromRow(data as Record<string, unknown>) : null;
   },
   async insertIdea(idea) {
