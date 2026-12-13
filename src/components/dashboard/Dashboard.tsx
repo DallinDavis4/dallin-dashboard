@@ -74,8 +74,8 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
           </div>
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
             {section === "Trading" && (
-              <>
-                <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-sm border border-edge p-0.5">
+              <div className="rh-theme space-y-4">
+                <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-full border border-edge bg-[#f4f6f8] p-0.5">
                   {(["robinhood", "alpaca"] as const).map((t) => (
                     <button
                       key={t}
@@ -84,8 +84,8 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                       aria-selected={account === t}
                       onClick={() => setAccount(t)}
                       className={cn(
-                        "rounded-[2px] px-3 py-2 font-display text-[11px] tracking-[0.25em] transition",
-                        account === t ? "bg-cyan/15 text-cyan" : "text-ink-faint hover:text-ink",
+                        "rounded-full px-3 py-2 font-display text-[11px] tracking-[0.25em] transition",
+                        account === t ? "bg-white text-ink shadow-sm" : "text-ink-faint hover:text-ink",
                       )}
                     >
                       {t === "robinhood" ? "ROBINHOOD" : "ALPACA"}
@@ -98,7 +98,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                 <div role="tabpanel" hidden={account !== "alpaca"} className="space-y-4">
                   <TradingPanel />
                 </div>
-              </>
+              </div>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
               {cards.map((c) => (

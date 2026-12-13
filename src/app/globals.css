@@ -112,3 +112,85 @@ body::before {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Trading tab: clean light, Robinhood-style theme. Scoped by re-pointing the theme colors. */
+.rh-theme {
+  --color-ink: #1a1d21;
+  --color-ink-dim: #4d5761;
+  --color-ink-faint: #707b86;
+  --color-panel: #ffffff;
+  --color-edge: #e3e8ec;
+  --color-cyan: #008a05;
+  --color-violet: #5b3fd0;
+  --color-green: #00873a;
+  --color-amber: #b25e00;
+  --color-red: #d93a00;
+  background: #ffffff;
+  color: var(--color-ink);
+  border-radius: 14px;
+  padding: 16px;
+  font-family: var(--font-sans);
+}
+.rh-theme .glass {
+  background: #ffffff;
+  border: 1px solid var(--color-edge);
+  border-radius: 12px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 1px 2px rgba(20, 30, 40, 0.06);
+}
+.rh-theme .hud::before,
+.rh-theme .hud::after {
+  display: none;
+}
+.rh-theme .label {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-ink-dim);
+}
+.rh-theme .label[class*="text-[9px]"] {
+  font-size: 12px;
+}
+.rh-theme .font-display {
+  font-family: var(--font-sans);
+  letter-spacing: 0.04em !important;
+  font-weight: 600;
+  font-size: 12px !important;
+}
+.rh-theme .font-mono {
+  font-family: var(--font-sans);
+}
+.rh-theme .bg-black\/20,
+.rh-theme .bg-black\/30 {
+  background: #f4f6f8;
+}
+.rh-theme [class*="bg-cyan/1"] {
+  background: #00c805 !important;
+  color: #ffffff !important;
+  border-color: #00c805 !important;
+  border-radius: 999px;
+}
+.rh-theme [class*="bg-cyan/1"]:hover {
+  background: #00a804 !important;
+}
+.rh-theme button[class*="border-red/40"] {
+  border-radius: 999px;
+}
+.rh-theme .scrollbar-thin {
+  scrollbar-color: rgba(0, 0, 0, 0.25) transparent;
+}
+/* Overlays inside the trading tab stay dark with their own light text. */
+.rh-theme .rh-keep-dark {
+  --color-ink: #dbe7ff;
+  --color-ink-dim: #7d8db0;
+  --color-ink-faint: #8a98ba;
+  --color-edge: rgba(60, 242, 255, 0.16);
+  --color-cyan: #3cf2ff;
+  --color-green: #2bff88;
+  --color-red: #ff4d6d;
+  --color-amber: #ffb547;
+  color: var(--color-ink);
+}

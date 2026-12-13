@@ -237,7 +237,7 @@ function ConfirmDialog({
         if (event.target === event.currentTarget && !busy) onClose();
       }}
     >
-      <motion.div initial={{ y: 16 }} animate={{ y: 0 }} exit={{ y: 16 }} className="glass hud w-full max-w-md space-y-4 !bg-[#070b16]/95 p-5">
+      <motion.div initial={{ y: 16 }} animate={{ y: 0 }} exit={{ y: 16 }} className="rh-keep-dark glass hud w-full max-w-md space-y-4 !bg-[#070b16]/95 p-5">
         <div className="flex items-center justify-between gap-2">
           <div id={titleId} className="label">
             Confirm order
