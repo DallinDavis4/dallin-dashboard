@@ -215,3 +215,84 @@ export async function cancelOrder(id: string): Promise<void> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AlpacaError("Unknown order", 400);
   await call(tradingBase(), `/v2/orders/${id}`, { method: "DELETE" });
 }
+
+export type NewsItem = {
+  id: string;
+  headline: string;
+  summary: string;
+  source: string;
+  url: string | null;
+  symbols: string[];
+  created_at: string;
+  holding: boolean;
+};
+
+const stripHtml = (s: string) =>
+  s
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+
+function shorten(s: string, max = 240): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("; "));
+  return stop > 100 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(" ")).trimEnd()}…`;
+}
+
+type RawNews = {
+  id: number | string;
+  headline?: string;
+  summary?: string;
+  content?: string;
+  source?: string;
+  url?: string;
+  symbols?: string[];
+  created_at?: string;
+};
+
+/** Today's stock news (Alpaca news feed, same keys): holdings first-class, plus the broader market. */
+export async function getNews(holdings: string[]): Promise<NewsItem[]> {
+  const held = new Set(holdings.map((s) => s.toUpperCase()));
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const q = (extra: string) => `/v1beta1/news?sort=desc&include_content=true&start=${encodeURIComponent(since)}&${extra}`;
+  const [mine, market] = await Promise.all([
+    held.size
+      ? call<{ news?: RawNews[] }>(dataBase(), q(`limit=30&symbols=${encodeURIComponent([...held].slice(0, 50).join(","))}`))
+      : Promise.resolve({ news: [] as RawNews[] }),
+    call<{ news?: RawNews[] }>(dataBase(), q("limit=40")),
+  ]);
+  const seen = new Set<string>();
+  const items: NewsItem[] = [];
+  for (const n of [...(mine.news ?? []), ...(market.news ?? [])]) {
+    const id = String(n.id);
+    if (seen.has(id) || !n.headline) continue;
+    seen.add(id);
+    const body = stripHtml(n.summary || n.content || "");
+    const symbols = (n.symbols ?? []).slice(0, 6);
+    let url: string | null = null;
+    try {
+      const u = new URL(n.url ?? "");
+      if (u.protocol === "https:" || u.protocol === "http:") url = u.href;
+    } catch {
+      // no usable link
+    }
+    items.push({
+      id,
+      headline: stripHtml(n.headline),
+      summary: shorten(body),
+      source: n.source ?? "",
+      url,
+      symbols,
+      created_at: n.created_at ?? "",
+      holding: symbols.some((s) => held.has(s.toUpperCase())),
+    });
+  }
+  return items.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50);
+}
