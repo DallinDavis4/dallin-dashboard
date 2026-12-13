@@ -229,6 +229,45 @@ export async function placeOrder(o: OrderInput): Promise<Order> {
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
+/** A long option bought to open, always a limit order. Contract is an OCC symbol like AAPL261218C00200000. */
+export const optionOrderInput = z.object({
+  asset: z.literal("option"),
+  symbol: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{1,5}\d{6}[CP]\d{8}$/, "Use an option contract symbol"),
+  side: z.literal("buy"),
+  qty: z.coerce.number().int().min(1).max(100),
+  limit_price: z.coerce.number().positive().max(100_000),
+});
+export type OptionOrderInput = z.infer<typeof optionOrderInput>;
+export type OptionPreview = OptionOrderInput & { mode: TradingMode; price: number | null; estimated_usd: number; market_open: boolean };
+
+export async function previewOptionOrder(o: OptionOrderInput): Promise<OptionPreview> {
+  const clock = await getClock();
+  const estimated = o.limit_price * 100 * o.qty;
+  const max = maxOrderUsd();
+  if (estimated > max) {
+    throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  }
+  return { ...o, mode: tradingMode(), price: o.limit_price, estimated_usd: estimated, market_open: clock.is_open };
+}
+
+export async function placeOptionOrder(o: OptionOrderInput): Promise<Order> {
+  await previewOptionOrder(o); // limits are checked again at send time
+  const body: Record<string, string> = {
+    symbol: o.symbol,
+    side: "buy",
+    type: "limit",
+    time_in_force: "day",
+    qty: String(o.qty),
+    limit_price: String(o.limit_price),
+    position_intent: "buy_to_open",
+  };
+  return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
 export async function cancelOrder(id: string): Promise<void> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AlpacaError("Unknown order", 400);
   await call(tradingBase(), `/v2/orders/${id}`, { method: "DELETE" });

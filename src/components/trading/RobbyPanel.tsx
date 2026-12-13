@@ -8,7 +8,9 @@ import { equityTicket } from "@/lib/robby/equity-order";
 import { callHeadline, usd } from "@/lib/robby/format";
 import type { AccountSnapshot, OptionsStructure, PortfolioSnapshot, RobbyIdea, RobbyState, RobbyStatus } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
+import { optionTicket } from "@/lib/robby/option-order";
 import { RobbyChat } from "./RobbyChat";
+import { stageOptionIdea } from "./stageOption";
 
 const STATUS_TONE: Record<RobbyStatus, string> = {
   pending: "border-amber/50 text-amber",
@@ -111,16 +113,20 @@ function IdeaCard({
   busy,
   onApprove,
   onReject,
+  onOption,
 }: {
   idea: RobbyIdea;
   now: Date;
   busy: boolean;
   onApprove: (idea: RobbyIdea) => void;
   onReject: (idea: RobbyIdea) => void;
+  onOption: (idea: RobbyIdea) => void;
 }) {
-  const advice = idea.account !== "mcp" || idea.instrument !== "equity";
-  const approvable = canApprove(idea, now);
   const rejectable = idea.status === "pending" && !isPastExpiry(idea, now);
+  const optionable = rejectable && idea.instrument === "option" && optionTicket(idea) != null;
+  const advice = !optionable && (idea.account !== "mcp" || idea.instrument !== "equity");
+  const approvable = canApprove(idea, now);
+  const orderLabel = idea.call === "buy" ? "BUY" : "SELL";
   return (
     <article className="rounded-sm border border-edge/80 bg-black/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -154,7 +160,7 @@ function IdeaCard({
       {idea.status === "approved" && idea.alpaca_order_id && (
         <p className="mt-1 text-xs text-cyan">Order working at Alpaca.</p>
       )}
-      {(approvable || rejectable) && (
+      {(approvable || optionable || rejectable) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {approvable && (
             <button
@@ -163,7 +169,17 @@ function IdeaCard({
               onClick={() => onApprove(idea)}
               className="rounded-sm border border-cyan/50 bg-cyan/10 px-3 py-2 font-display text-[10px] tracking-[0.18em] text-cyan hover:bg-cyan/20 disabled:opacity-40"
             >
-              APPROVE
+              {orderLabel}
+            </button>
+          )}
+          {optionable && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onOption(idea)}
+              className="rounded-sm border border-violet/50 bg-violet/10 px-3 py-2 font-display text-[10px] tracking-[0.18em] text-violet hover:bg-violet/20 disabled:opacity-40"
+            >
+              OPTIONS
             </button>
           )}
           {rejectable && (
@@ -320,6 +336,15 @@ export function RobbyPanel() {
 
   const confirming = confirmingId ? (state?.ideas.find((idea) => idea.id === confirmingId && idea.status === "pending") ?? null) : null;
 
+  const stageOption = async (idea: RobbyIdea) => {
+    setBanner(null);
+    try {
+      await stageOptionIdea(idea);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Could not prepare the option order");
+    }
+  };
+
   const reject = async (idea: RobbyIdea) => {
     setBusy(true);
     setBanner(null);
@@ -370,7 +395,7 @@ export function RobbyPanel() {
       <div className="glass hud p-4">
         <div className="label">Robby</div>
         <p className="mt-2 text-sm text-ink-dim">
-          He proposes. You confirm an MCP equity idea to send that order to Alpaca. Options, crypto, and the individual account stay advice only.
+          He proposes. Tap BUY, SELL, or OPTIONS on an MCP idea to pre-fill the order, then confirm to send it to Alpaca. Crypto and the individual account stay advice only.
         </p>
       </div>
       {error && <p className="text-sm text-red">{error}</p>}
@@ -408,13 +433,14 @@ export function RobbyPanel() {
                   setConfirmingId(next.id);
                 }}
                 onReject={(next) => void reject(next)}
+                onOption={(next) => void stageOption(next)}
               />
             ))}
             {earlier.length > 0 && (
               <div className="space-y-3 pt-2">
                 <div className="label">Earlier</div>
                 {earlier.map((idea) => (
-                  <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={() => {}} onReject={() => {}} />
+                  <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={() => {}} onReject={() => {}} onOption={() => {}} />
                 ))}
               </div>
             )}

@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { announce, describe, onStage, sendCancel, sendOrder, type Staged, usd } from "@/lib/trading-client";
+import { announce, describe, onStage, sendCancel, sendOption, sendOrder, type Staged, usd } from "@/lib/trading-client";
 
 /**
  * The only way an order or cancel reaches Alpaca: Dallin taps Confirm here. Orders staged by
@@ -36,6 +36,9 @@ export function OrderConfirm() {
       if (staged.kind === "order") {
         const o = await sendOrder(staged.preview);
         close(`Dallin confirmed. Order sent to Alpaca: ${describe(staged.preview)}. Status: ${o.status}.`);
+      } else if (staged.kind === "option") {
+        const o = await sendOption(staged.preview);
+        close(`Dallin confirmed. Option order sent to Alpaca: ${staged.label}. Status: ${o.status}.`);
       } else {
         await sendCancel(staged.order.id);
         close(`Dallin confirmed. Cancel sent for the ${staged.order.side} order on ${staged.order.symbol}.`);
@@ -49,7 +52,7 @@ export function OrderConfirm() {
     }
   };
 
-  const mode = staged?.kind === "order" ? staged.preview.mode : staged?.mode;
+  const mode = staged?.kind === "order" || staged?.kind === "option" ? staged.preview.mode : staged?.mode;
   const live = mode === "live";
 
   return (
@@ -71,7 +74,7 @@ export function OrderConfirm() {
             className="glass hud w-full max-w-sm space-y-4 !bg-[#070b16]/95 p-5 shadow-[0_0_60px_-10px_rgba(60,242,255,0.4)]"
           >
             <div className="flex items-center justify-between">
-              <div className="label">{staged.kind === "order" ? "Confirm order" : "Confirm cancel"}</div>
+              <div className="label">{staged.kind === "cancel" ? "Confirm cancel" : "Confirm order"}</div>
               <span
                 className={`rounded-sm border px-1.5 py-0.5 font-display text-[9px] tracking-[0.2em] ${live ? "border-red/60 text-red" : "border-amber/50 text-amber"}`}
               >
@@ -85,6 +88,23 @@ export function OrderConfirm() {
                   <dt className="text-ink-faint">{staged.preview.type === "limit" ? "Limit price" : "Last price"}</dt>
                   <dd className="text-right font-mono text-ink">{staged.preview.price !== null ? usd(staged.preview.price) : "—"}</dd>
                   <dt className="text-ink-faint">Estimated total</dt>
+                  <dd className="text-right font-mono text-ink">{usd(staged.preview.estimated_usd)}</dd>
+                  <dt className="text-ink-faint">Good for</dt>
+                  <dd className="text-right text-ink">Today</dd>
+                </dl>
+                {!staged.preview.market_open && (
+                  <p className="text-sm text-amber">The market is closed. It will be queued for the next open.</p>
+                )}
+              </>
+            ) : staged.kind === "option" ? (
+              <>
+                <p className="font-display text-base tracking-[0.08em] text-ink">{staged.label}</p>
+                <dl className="grid grid-cols-2 gap-y-1 text-sm">
+                  <dt className="text-ink-faint">Contract</dt>
+                  <dd className="text-right font-mono text-ink">{staged.preview.symbol}</dd>
+                  <dt className="text-ink-faint">Limit per share</dt>
+                  <dd className="text-right font-mono text-ink">{usd(staged.preview.limit_price)}</dd>
+                  <dt className="text-ink-faint">Max cost</dt>
                   <dd className="text-right font-mono text-ink">{usd(staged.preview.estimated_usd)}</dd>
                   <dt className="text-ink-faint">Good for</dt>
                   <dd className="text-right text-ink">Today</dd>
