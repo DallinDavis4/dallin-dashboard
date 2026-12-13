@@ -10,6 +10,7 @@ import { Starfield } from "./Starfield";
 import { StatusBar } from "./StatusBar";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
+import { cn } from "@/lib/utils";
 import { TradingPanel } from "@/components/trading/TradingPanel";
 
 const RobbyPanel = dynamic(() => import("@/components/trading/RobbyPanel").then((m) => m.RobbyPanel), {
@@ -25,6 +26,7 @@ const STATUS_ORDER: Record<string, number> = { alert: 0, attention: 1, active: 2
 export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" | "supabase" }) {
   const { state, link, lastSync, changed } = useLiveDashboard(initial, mode);
   const [section, setSection] = useState<string | null>(null);
+  const [account, setAccount] = useState<"robinhood" | "alpaca">("robinhood");
 
   const series = useMemo(() => {
     const m = new Map<string, MetricReading[]>();
@@ -68,8 +70,29 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
             {section === "Trading" && (
               <>
-                <RobbyPanel />
-                <TradingPanel />
+                <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-sm border border-edge p-0.5">
+                  {(["robinhood", "alpaca"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="tab"
+                      aria-selected={account === t}
+                      onClick={() => setAccount(t)}
+                      className={cn(
+                        "rounded-[2px] px-3 py-2 font-display text-[11px] tracking-[0.25em] transition",
+                        account === t ? "bg-cyan/15 text-cyan" : "text-ink-faint hover:text-ink",
+                      )}
+                    >
+                      {t === "robinhood" ? "ROBINHOOD" : "ALPACA"}
+                    </button>
+                  ))}
+                </div>
+                <div role="tabpanel" hidden={account !== "robinhood"} className="space-y-4">
+                  <RobbyPanel />
+                </div>
+                <div role="tabpanel" hidden={account !== "alpaca"} className="space-y-4">
+                  <TradingPanel />
+                </div>
               </>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
