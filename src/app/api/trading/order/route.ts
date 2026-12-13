@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { cancelOrder, orderInput, placeOrder, tradingMode } from "@/lib/alpaca";
+import { cancelOrder, optionOrderInput, orderInput, placeOptionOrder, placeOrder, tradingMode } from "@/lib/alpaca";
 import { getStore } from "@/lib/store";
 import { failure, guard, readJson } from "@/lib/trading-route";
 
@@ -12,7 +12,26 @@ export async function POST(req: Request) {
   const denied = await guard(req, true);
   if (denied) return denied;
   try {
-    const parsed = orderInput.safeParse(await readJson(req));
+    const raw = await readJson(req);
+    if ((raw as { asset?: unknown } | null)?.asset === "option") {
+      const opt = optionOrderInput.safeParse(raw);
+      if (!opt.success) return NextResponse.json({ error: opt.error.issues.map((i) => i.message).join("; ") }, { status: 400 });
+      const order = await placeOptionOrder(opt.data);
+      await getStore()
+        .postActivity(
+          {
+            source: "alpaca",
+            kind: "update",
+            title: `Option order sent: buy ${opt.data.qty} ${opt.data.symbol} at $${opt.data.limit_price}`,
+            body: `${tradingMode() === "paper" ? "Paper" : "LIVE"} account. Status: ${order.status}.`,
+            card_key: "trading-positions",
+          },
+          "alpaca",
+        )
+        .catch((e) => console.error("[trading/activity]", e));
+      return NextResponse.json({ ok: true, order });
+    }
+    const parsed = orderInput.safeParse(raw);
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues.map((i) => i.message).join("; ") }, { status: 400 });
     const order = await placeOrder(parsed.data);
     const o = parsed.data;

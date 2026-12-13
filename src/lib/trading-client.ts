@@ -50,7 +50,13 @@ export type TradingState =
       clock: { is_open: boolean; next_open: string; next_close: string };
     };
 
-export type Staged = { kind: "order"; preview: Preview } | { kind: "cancel"; order: OrderRow; mode: "paper" | "live" };
+export type OptionOrderInput = { asset: "option"; symbol: string; side: "buy"; qty: number; limit_price: number };
+export type OptionPreview = OptionOrderInput & { mode: "paper" | "live"; price: number | null; estimated_usd: number; market_open: boolean };
+
+export type Staged =
+  | { kind: "order"; preview: Preview }
+  | { kind: "option"; preview: OptionPreview; label: string }
+  | { kind: "cancel"; order: OrderRow; mode: "paper" | "live" };
 
 const OPEN = new Set(["new", "accepted", "pending_new", "partially_filled", "held", "accepted_for_bidding", "pending_replace"]);
 export const isOpen = (o: OrderRow) => OPEN.has(o.status);
@@ -79,7 +85,20 @@ export async function previewOrder(o: OrderInput): Promise<Preview> {
   return r.preview;
 }
 
+export async function previewOption(o: OptionOrderInput): Promise<OptionPreview> {
+  const r = await json<{ preview: OptionPreview }>(
+    await fetch("/api/trading/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
+  );
+  return r.preview;
+}
+
 /** Only OrderConfirm calls these. */
+export async function sendOption(o: OptionOrderInput): Promise<OrderRow> {
+  const r = await json<{ order: OrderRow }>(
+    await fetch("/api/trading/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),
+  );
+  return r.order;
+}
 export async function sendOrder(o: OrderInput): Promise<OrderRow> {
   const r = await json<{ order: OrderRow }>(
     await fetch("/api/trading/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }),

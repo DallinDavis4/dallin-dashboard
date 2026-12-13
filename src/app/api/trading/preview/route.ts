@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { orderInput, previewOrder } from "@/lib/alpaca";
+import { optionOrderInput, orderInput, previewOptionOrder, previewOrder } from "@/lib/alpaca";
 import { failure, guard, readJson } from "@/lib/trading-route";
 
 /** Prices and checks an order without sending it. */
@@ -8,7 +8,13 @@ export async function POST(req: Request) {
   const denied = await guard(req, true);
   if (denied) return denied;
   try {
-    const parsed = orderInput.safeParse(await readJson(req));
+    const raw = await readJson(req);
+    if ((raw as { asset?: unknown } | null)?.asset === "option") {
+      const opt = optionOrderInput.safeParse(raw);
+      if (!opt.success) return NextResponse.json({ error: opt.error.issues.map((i) => i.message).join("; ") }, { status: 400 });
+      return NextResponse.json({ ok: true, preview: await previewOptionOrder(opt.data) });
+    }
+    const parsed = orderInput.safeParse(raw);
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues.map((i) => i.message).join("; ") }, { status: 400 });
     return NextResponse.json({ ok: true, preview: await previewOrder(parsed.data) });
   } catch (e) {
