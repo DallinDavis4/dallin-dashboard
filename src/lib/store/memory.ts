@@ -103,6 +103,14 @@ export const memoryStore: Store = {
     return card;
   },
 
+  async deleteCard(key) {
+    const s = state();
+    const prev = s.cards.get(key);
+    if (!prev) return;
+    s.cards.delete(key);
+    emit({ table: "cards", operation: "DELETE", record: null, old_record: { ...prev } });
+  },
+
   async postActivity(input, agent) {
     const s = state();
     const item: Activity = {

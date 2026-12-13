@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { Card, MetricReading } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,19 @@ import { useNow } from "./useNow";
 export function CardTile({ card, series, flash }: { card: Card; series: MetricReading[]; flash: boolean }) {
   const reduce = useReducedMotion();
   const now = useNow();
+  const [busy, setBusy] = useState(false);
+  const act = async (action: "done" | "remove") => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fetch("/api/cards", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, key: card.key }),
+      });
+    } catch {}
+    setBusy(false);
+  };
   const color = statusColor(card.status);
   const d = card.data ?? {};
   const value = typeof d.value === "number" ? d.value : null;
@@ -85,9 +99,31 @@ export function CardTile({ card, series, flash }: { card: Card; series: MetricRe
         </ul>
       )}
 
-      <footer className="mt-auto flex justify-between pt-1 font-mono text-[10px] text-ink-faint">
-        <span>{card.updated_by ?? "—"}</span>
+      <footer className="mt-auto flex items-center justify-between gap-2 pt-1 font-mono text-[10px] text-ink-faint">
+        <span className="truncate">{card.updated_by ?? "—"}</span>
         <span suppressHydrationWarning>{now ? ago(card.updated_at, now) : ""}</span>
+        <span className="flex shrink-0 gap-1.5">
+          <button
+            type="button"
+            onClick={() => act("done")}
+            disabled={busy || card.status === "done"}
+            aria-label={`Mark ${card.title} done`}
+            title="Mark done"
+            className="grid size-8 place-items-center rounded-sm border border-green/40 text-sm text-green transition hover:bg-green/10 disabled:opacity-40"
+          >
+            ✓
+          </button>
+          <button
+            type="button"
+            onClick={() => act("remove")}
+            disabled={busy}
+            aria-label={`Remove ${card.title}`}
+            title="Remove card"
+            className="grid size-8 place-items-center rounded-sm border border-white/15 text-sm text-ink-dim transition hover:border-red/60 hover:text-red disabled:opacity-40"
+          >
+            ✕
+          </button>
+        </span>
       </footer>
     </motion.article>
   );
