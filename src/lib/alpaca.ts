@@ -130,7 +130,7 @@ export async function getPositions(): Promise<Position[]> {
 }
 
 export async function getOrders(): Promise<Order[]> {
-  const os = await call<Record<string, string | null>[]>(tradingBase(), "/v2/orders?status=all&limit=15&direction=desc");
+  const os = await call<Record<string, string | null>[]>(tradingBase(), "/v2/orders?status=all&limit=50&direction=desc");
   return os.map(toOrder);
 }
 
