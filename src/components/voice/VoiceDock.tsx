@@ -5,7 +5,7 @@ import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "@/lib/types";
-import { describe, fetchTrading, isOpen, onAnnounce, previewOrder, stage } from "@/lib/trading-client";
+import { describe, fetchTrading, isOpen, onAnnounce, onStage, previewOrder, stage } from "@/lib/trading-client";
 
 /**
  * Voice link to the ElevenLabs agent ("Jarvis").
@@ -104,6 +104,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   const pendingRef = useRef<Update[]>([]);
   const seenRef = useRef<Set<string> | null>(null);
   const lastActiveRef = useRef(0);
+  const holdRef = useRef(false); // a confirm sheet is open: don't hang up while Dallin decides
 
   // Tools read the latest data through refs so a running call never sees stale state.
   const stateRef = useRef(state);
@@ -183,9 +184,19 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
   useEffect(
     () =>
       onAnnounce((text) => {
+        holdRef.current = false;
+        markActive(lastActiveRef);
         if (status === "connected") conv.sendUserMessage(`${NOTICE_PREFIX} from the trading screen, not said by Dallin] ${text} -- Tell Dallin in one short sentence.`);
       }),
     [status, conv],
+  );
+
+  useEffect(
+    () =>
+      onStage(() => {
+        holdRef.current = true;
+      }),
+    [],
   );
 
   const clientTools = useMemo(
@@ -240,6 +251,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         act({ type: "build_request", title: str(p.title), details: str(p.details) }),
       ship_build: (p: Record<string, unknown>) => act({ type: "ship_build", issue: num(p.build_number) }),
       get_trading: async () => {
+        markActive(lastActiveRef);
         try {
           const t = await fetchTrading();
           if (!t.connected) return "Alpaca is not connected yet: the keys aren't in Vercel.";
@@ -257,6 +269,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         }
       },
       prepare_order: async (p: Record<string, unknown>) => {
+        markActive(lastActiveRef);
         const shares = num(p.shares);
         const dollars = num(p.dollars);
         const limit = num(p.limit_price);
@@ -277,6 +290,7 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         }
       },
       prepare_cancel: async (p: Record<string, unknown>) => {
+        markActive(lastActiveRef);
         try {
           const t = await fetchTrading();
           if (!t.connected) return "Alpaca is not connected yet.";
@@ -380,7 +394,8 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     if (!live) return;
     markActive(lastActiveRef);
     const id = setInterval(() => {
-      if (Date.now() - lastActiveRef.current > IDLE_END_MS) conv.endSession();
+      if (holdRef.current) markActive(lastActiveRef);
+      else if (Date.now() - lastActiveRef.current > IDLE_END_MS) conv.endSession();
     }, 1000);
     return () => clearInterval(id);
   }, [live, conv]);
