@@ -1,0 +1,89 @@
+import "server-only";
+import { AlpacaError, getOrder, hasAlpaca, maxOrderUsd, placeOrder } from "@/lib/alpaca";
+import { hasSupabase, isDemoMode } from "@/lib/env";
+import { RobbyError } from "./errors";
+import { equityTicket, withBrokerResult, type EquityTicket } from "./equity-order";
+import { orderPlacementAllowed } from "./order-guard";
+import { getRobbyStore } from "./store";
+import type { RobbyIdea } from "./types";
+
+/** Throws before any order is sent when the session, the keys, or the size is not allowed. */
+export function assertCanSend(ticket: EquityTicket, email: string | null): void {
+  if (!orderPlacementAllowed({ demoMode: isDemoMode, hasSupabase, email })) {
+    throw new RobbyError("Sign in on the dashboard to place an order.", 403);
+  }
+  if (!hasAlpaca()) {
+    throw new RobbyError("Alpaca is not connected. Add ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in Vercel.", 503);
+  }
+  const estimate = ticket.notional ?? (ticket.qty ?? 0) * (ticket.limit_price ?? 0);
+  const max = maxOrderUsd();
+  if (estimate > max) {
+    throw new RobbyError(`That's about $${estimate.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+  }
+}
+
+/** The only function in Robby that calls placeOrder. Chat, the external API, and sweeps do not. */
+export async function placeConfirmedEquity(idea: RobbyIdea, email: string | null): Promise<RobbyIdea> {
+  const ticket = equityTicket(idea);
+  if (!ticket) throw new RobbyError("This idea is advice only", 403);
+  assertCanSend(ticket, email);
+  const store = getRobbyStore();
+  let placed: Awaited<ReturnType<typeof placeOrder>>;
+  try {
+    placed = await placeOrder(toPlaceInput(ticket));
+  } catch (error) {
+    const reason = error instanceof AlpacaError ? error.message : "Alpaca did not accept the order.";
+    const failed = withBrokerResult(
+      idea,
+      { id: idea.alpaca_order_id ?? "unsent", status: "rejected", filled_avg_price: null },
+      new Date(),
+    );
+    const saved = await store.transition("approved", {
+      ...failed,
+      alpaca_order_id: null,
+      alpaca_status: "rejected",
+      failure_reason: reason.slice(0, 500),
+    });
+    return saved ?? { ...failed, alpaca_order_id: null, failure_reason: reason.slice(0, 500) };
+  }
+
+  const recorded = withBrokerResult(
+    idea,
+    { id: placed.id, status: placed.status, filled_avg_price: placed.filled_avg_price },
+    new Date(),
+  );
+  const saved = await store.transition(idea.status, recorded);
+  return saved ?? recorded;
+}
+
+function toPlaceInput(ticket: EquityTicket) {
+  if (ticket.type === "market") {
+    return { symbol: ticket.symbol, side: ticket.side, type: "market" as const, notional: ticket.notional ?? undefined };
+  }
+  return {
+    symbol: ticket.symbol,
+    side: ticket.side,
+    type: "limit" as const,
+    qty: ticket.qty ?? undefined,
+    limit_price: ticket.limit_price ?? undefined,
+  };
+}
+
+/** Read working Alpaca orders and store a fill or a terminal failure. Does not place or cancel. */
+export async function syncWorkingOrders(): Promise<void> {
+  if (!hasAlpaca() || isDemoMode || !hasSupabase) return;
+  const store = getRobbyStore();
+  const ideas = await store.listIdeas(100);
+  for (const idea of ideas) {
+    if (idea.status !== "approved" || !idea.alpaca_order_id) continue;
+    try {
+      const order = await getOrder(idea.alpaca_order_id);
+      const next = withBrokerResult(idea, { id: order.id, status: order.status, filled_avg_price: order.filled_avg_price }, new Date());
+      if (next.status !== idea.status || next.alpaca_status !== idea.alpaca_status || next.fill_price !== idea.fill_price) {
+        await store.transition("approved", next);
+      }
+    } catch (error) {
+      console.error("[robby] order status", error instanceof Error ? error.message : "error");
+    }
+  }
+}

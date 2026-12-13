@@ -1,0 +1,317 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { hasSupabase, assertConfigured } from "@/lib/env";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { optionsSchema } from "./schema";
+import type { ChatLine, OptionsStructure, OrderSnapshot, PortfolioSnapshot, RobbyIdea, RobbyStatus } from "./types";
+
+export interface RobbyStore {
+  sweepExpired(now: Date): Promise<void>;
+  listIdeas(limit: number): Promise<RobbyIdea[]>;
+  getIdea(id: string): Promise<RobbyIdea | null>;
+  findByClientKey(key: string): Promise<RobbyIdea | null>;
+  insertIdea(idea: RobbyIdea): Promise<RobbyIdea>;
+  /** Writes `next` only when the row is still in `from`. Returns null if someone else moved it. */
+  transition(from: RobbyStatus, next: RobbyIdea): Promise<RobbyIdea | null>;
+  latestSnapshot(): Promise<PortfolioSnapshot | null>;
+  insertSnapshot(snapshot: PortfolioSnapshot): Promise<PortfolioSnapshot>;
+  listMessages(userKey: string, limit: number): Promise<ChatLine[]>;
+  appendMessage(userKey: string, line: ChatLine): Promise<void>;
+}
+
+interface MemoryState {
+  ideas: Map<string, RobbyIdea>;
+  snapshots: PortfolioSnapshot[];
+  messages: Map<string, ChatLine[]>;
+}
+
+const globalState = globalThis as unknown as { __robby?: MemoryState };
+
+function memory(): MemoryState {
+  if (!globalState.__robby) {
+    globalState.__robby = { ideas: new Map(), snapshots: [], messages: new Map() };
+  }
+  return globalState.__robby;
+}
+
+function cloneIdea(idea: RobbyIdea): RobbyIdea {
+  return structuredClone(idea);
+}
+
+const memoryStore: RobbyStore = {
+  async sweepExpired(now) {
+    const cutoff = now.getTime();
+    for (const idea of memory().ideas.values()) {
+      const open = idea.status === "pending" || (idea.status === "approved" && !idea.alpaca_order_id);
+      if (open && new Date(idea.expires_at).getTime() <= cutoff) {
+        idea.status = "expired";
+        idea.updated_at = now.toISOString();
+      }
+    }
+  },
+  async listIdeas(limit) {
+    return [...memory().ideas.values()]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit)
+      .map(cloneIdea);
+  },
+  async getIdea(id) {
+    const idea = memory().ideas.get(id);
+    return idea ? cloneIdea(idea) : null;
+  },
+  async findByClientKey(key) {
+    for (const idea of memory().ideas.values()) {
+      if (idea.client_key === key) return cloneIdea(idea);
+    }
+    return null;
+  },
+  async insertIdea(idea) {
+    const state = memory();
+    if (idea.client_key && [...state.ideas.values()].some((row) => row.client_key === idea.client_key)) {
+      const err = new Error("duplicate client_key");
+      (err as Error & { code?: string }).code = "23505";
+      throw err;
+    }
+    state.ideas.set(idea.id, cloneIdea(idea));
+    return cloneIdea(idea);
+  },
+  async transition(from, next) {
+    const current = memory().ideas.get(next.id);
+    if (!current || current.status !== from) return null;
+    current.status = next.status;
+    Object.assign(current, cloneIdea(next));
+    return cloneIdea(current);
+  },
+  async latestSnapshot() {
+    const all = memory().snapshots;
+    return all.length ? structuredClone(all[all.length - 1]) : null;
+  },
+  async insertSnapshot(snapshot) {
+    memory().snapshots.push(structuredClone(snapshot));
+    return structuredClone(snapshot);
+  },
+  async listMessages(userKey, limit) {
+    const rows = memory().messages.get(userKey) ?? [];
+    return rows.slice(-limit).map((row) => ({ ...row }));
+  },
+  async appendMessage(userKey, line) {
+    const state = memory();
+    const rows = state.messages.get(userKey) ?? [];
+    if (rows.some((row) => row.id === line.id)) return;
+    rows.push({ ...line });
+    state.messages.set(userKey, rows.slice(-200));
+  },
+};
+
+function num(value: unknown): number | null {
+  if (value == null) return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function readOptions(value: unknown): OptionsStructure | null {
+  if (value == null) return null;
+  const parsed = optionsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+function readApproval(value: unknown): OrderSnapshot | null {
+  if (!value || typeof value !== "object") return null;
+  return value as OrderSnapshot;
+}
+
+function fromRow(row: Record<string, unknown>): RobbyIdea {
+  return {
+    id: String(row.id),
+    client_key: row.client_key == null ? null : String(row.client_key),
+    source: row.source === "chat" ? "chat" : "robby",
+    ticker: String(row.ticker),
+    account: row.account === "individual" ? "individual" : "mcp",
+    call: row.call as RobbyIdea["call"],
+    side: (row.side as RobbyIdea["side"]) ?? null,
+    amount_usd: num(row.amount_usd),
+    order_type: (row.order_type as RobbyIdea["order_type"]) ?? null,
+    limit_price: num(row.limit_price),
+    thesis: String(row.thesis ?? ""),
+    risks: row.risks == null ? null : String(row.risks),
+    options: readOptions(row.options),
+    instrument: row.instrument === "option" || row.instrument === "crypto" ? row.instrument : "equity",
+    reference_price: num(row.reference_price),
+    expires_at: String(row.expires_at),
+    status: row.status as RobbyStatus,
+    approval: readApproval(row.approval),
+    approved_by: row.approved_by == null ? null : String(row.approved_by),
+    approved_at: row.approved_at == null ? null : String(row.approved_at),
+    rejected_by: row.rejected_by == null ? null : String(row.rejected_by),
+    rejected_at: row.rejected_at == null ? null : String(row.rejected_at),
+    executed_at: row.executed_at == null ? null : String(row.executed_at),
+    fill_price: num(row.fill_price),
+    failure_reason: row.failure_reason == null ? null : String(row.failure_reason),
+    reported_at: row.reported_at == null ? null : String(row.reported_at),
+    alpaca_order_id: row.alpaca_order_id == null ? null : String(row.alpaca_order_id),
+    alpaca_status: row.alpaca_status == null ? null : String(row.alpaca_status),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+function toRow(idea: RobbyIdea) {
+  return {
+    id: idea.id,
+    client_key: idea.client_key,
+    source: idea.source,
+    ticker: idea.ticker,
+    account: idea.account,
+    call: idea.call,
+    side: idea.side,
+    amount_usd: idea.amount_usd,
+    order_type: idea.order_type,
+    limit_price: idea.limit_price,
+    thesis: idea.thesis,
+    risks: idea.risks,
+    options: idea.options,
+    instrument: idea.instrument,
+    reference_price: idea.reference_price,
+    status: idea.status,
+    expires_at: idea.expires_at,
+    approval: idea.approval,
+    approved_by: idea.approved_by,
+    approved_at: idea.approved_at,
+    rejected_by: idea.rejected_by,
+    rejected_at: idea.rejected_at,
+    executed_at: idea.executed_at,
+    fill_price: idea.fill_price,
+    failure_reason: idea.failure_reason,
+    reported_at: idea.reported_at,
+    alpaca_order_id: idea.alpaca_order_id,
+    alpaca_status: idea.alpaca_status,
+    created_at: idea.created_at,
+    updated_at: idea.updated_at,
+  };
+}
+
+function fail(what: string, error: { message: string; code?: string }): never {
+  const err = new Error(`${what}: ${error.message}`) as Error & { code?: string };
+  err.code = error.code;
+  throw err;
+}
+
+function db() {
+  return supabaseAdmin();
+}
+
+const supabaseStore: RobbyStore = {
+  async sweepExpired(now) {
+    const { error } = await db()
+      .from("robby_ideas")
+      .update({ status: "expired", updated_at: now.toISOString() } as never)
+      .in("status", ["pending", "approved"])
+      .is("alpaca_order_id", null)
+      .lte("expires_at", now.toISOString());
+    if (error) fail("sweep ideas", error);
+  },
+  async listIdeas(limit) {
+    const { data, error } = await db().from("robby_ideas").select("*").order("created_at", { ascending: false }).limit(limit);
+    if (error) fail("list ideas", error);
+    return (data as Record<string, unknown>[]).map(fromRow);
+  },
+  async getIdea(id) {
+    const { data, error } = await db().from("robby_ideas").select("*").eq("id", id).maybeSingle();
+    if (error) fail("get idea", error);
+    return data ? fromRow(data as Record<string, unknown>) : null;
+  },
+  async findByClientKey(key) {
+    const { data, error } = await db().from("robby_ideas").select("*").eq("client_key", key).maybeSingle();
+    if (error) fail("find idea", error);
+    return data ? fromRow(data as Record<string, unknown>) : null;
+  },
+  async insertIdea(idea) {
+    const { data, error } = await db().from("robby_ideas").insert(toRow(idea) as never).select("*").single();
+    if (error) fail("insert idea", error);
+    return fromRow(data as Record<string, unknown>);
+  },
+  async transition(from, next) {
+    const { data, error } = await db()
+      .from("robby_ideas")
+      .update(toRow(next) as never)
+      .eq("id", next.id)
+      .eq("status", from)
+      .select("*")
+      .maybeSingle();
+    if (error) fail("update idea", error);
+    return data ? fromRow(data as Record<string, unknown>) : null;
+  },
+  async latestSnapshot() {
+    const { data, error } = await db().from("robby_snapshots").select("*").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) fail("read snapshot", error);
+    if (!data) return null;
+    const row = data as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      as_of: String(row.as_of),
+      accounts: row.accounts as PortfolioSnapshot["accounts"],
+      created_at: String(row.created_at),
+    };
+  },
+  async insertSnapshot(snapshot) {
+    const { data, error } = await db()
+      .from("robby_snapshots")
+      .insert({ id: snapshot.id, as_of: snapshot.as_of, accounts: snapshot.accounts, created_at: snapshot.created_at } as never)
+      .select("*")
+      .single();
+    if (error) fail("insert snapshot", error);
+    const row = data as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      as_of: String(row.as_of),
+      accounts: row.accounts as PortfolioSnapshot["accounts"],
+      created_at: String(row.created_at),
+    };
+  },
+  async listMessages(userKey, limit) {
+    const { data, error } = await db()
+      .from("robby_messages")
+      .select("id, role, body, created_at")
+      .eq("user_key", userKey)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) fail("list messages", error);
+    return (data as Record<string, unknown>[])
+      .reverse()
+      .map((row) => ({
+        id: String(row.id),
+        role: row.role === "assistant" ? "assistant" : "user",
+        body: String(row.body),
+        created_at: String(row.created_at),
+      }));
+  },
+  async appendMessage(userKey, line) {
+    const { error } = await db().from("robby_messages").upsert(
+      { id: line.id, user_key: userKey, role: line.role, body: line.body, created_at: line.created_at } as never,
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    if (error) fail("save message", error);
+    const older = await db()
+      .from("robby_messages")
+      .select("id")
+      .eq("user_key", userKey)
+      .order("created_at", { ascending: false })
+      .range(200, 400);
+    if (older.error) fail("trim messages", older.error);
+    const ids = (older.data as { id: string }[] | null)?.map((row) => row.id) ?? [];
+    if (ids.length > 0) {
+      const removed = await db().from("robby_messages").delete().in("id", ids);
+      if (removed.error) fail("trim messages", removed.error);
+    }
+  },
+};
+
+export function getRobbyStore(): RobbyStore {
+  assertConfigured();
+  if (!hasSupabase) return memoryStore;
+  return supabaseStore;
+}
+
+export function newId(): string {
+  return randomUUID();
+}

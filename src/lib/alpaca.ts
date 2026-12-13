@@ -134,6 +134,11 @@ export async function getOrders(): Promise<Order[]> {
   return os.map(toOrder);
 }
 
+export async function getOrder(id: string): Promise<Order> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AlpacaError("Unknown order", 400);
+  return toOrder(await call<Record<string, string | null>>(tradingBase(), `/v2/orders/${id}`));
+}
+
 function toOrder(o: Record<string, string | null>): Order {
   return {
     id: String(o.id),

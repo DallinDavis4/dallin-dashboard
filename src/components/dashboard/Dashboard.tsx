@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveDashboard";
 import type { MetricReading, Snapshot } from "@/lib/types";
@@ -10,6 +11,14 @@ import { StatusBar } from "./StatusBar";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
 import { TradingPanel } from "@/components/trading/TradingPanel";
+
+const RobbyPanel = dynamic(() => import("@/components/trading/RobbyPanel").then((m) => m.RobbyPanel), {
+  loading: () => (
+    <section className="glass hud p-4" aria-label="Robby">
+      <span className="label animate-pulse">Robby…</span>
+    </section>
+  ),
+});
 
 const STATUS_ORDER: Record<string, number> = { alert: 0, attention: 1, active: 2, ok: 3, idle: 4, done: 5 };
 
@@ -57,7 +66,12 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
             />
           </div>
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
-            {section === "Trading" && <TradingPanel />}
+            {section === "Trading" && (
+              <>
+                <RobbyPanel />
+                <TradingPanel />
+              </>
+            )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
               {cards.map((c) => (
                 <CardTile
