@@ -149,7 +149,44 @@ curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/ideas \
 }
 ```
 
-The approval id is the idea id. Only `approved` rows on `alpaca_paper` are waiting on a confirm that already went to Alpaca. `mcp` and `individual` rows are advice. Do not trade them from this API. This API never places an order.
+Only `approved` rows on `alpaca_paper` are orders the dashboard has sent or is still working. They show on the Alpaca tab, next to the account and positions. `mcp` and `individual` rows stay on the Robinhood tab as advice. This API never places an order.
+
+## Move an existing idea onto the Alpaca tab
+
+A pending idea only shows up for confirmation after its `account` is `alpaca_paper`. Pending `mcp` ideas, including ones posted before that account existed, stay on the Robinhood tab and cannot be confirmed. Update one while it is still pending. This does not send an order.
+
+The paper CSCO call `9ae9da4d-c0bb-4c5d-9431-3366d06bf209` (`CSCO270416C00110000`) moves with:
+
+```bash
+curl -sS -X PATCH https://dallin-dashboard.vercel.app/api/robby/v1/ideas/9ae9da4d-c0bb-4c5d-9431-3366d06bf209 \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ticker": "CSCO",
+    "account": "alpaca_paper",
+    "instrument": "option",
+    "call": "buy",
+    "side": "buy",
+    "order_type": "limit",
+    "limit_price": 16.75,
+    "contracts": 1,
+    "occ_symbol": "CSCO270416C00110000",
+    "amount_usd": 1675,
+    "thesis": "Beginner long call, defined risk, far dated.",
+    "risks": "The call can expire worthless. Max loss is the premium.",
+    "options": {
+      "structure": "long_call",
+      "expiration": "2027-04-16",
+      "strike": 110,
+      "contracts": 1,
+      "premium_usd": 1675,
+      "max_loss_usd": 1675,
+      "breakeven": 126.75
+    }
+  }'
+```
+
+If that row is already `alpaca_paper` and still pending, it already belongs on the Alpaca tab. Open Trading, choose Alpaca, and confirm it there. Replace the thesis and risks above if you want to keep the text already stored. A rejected or expired idea cannot be patched. Post a new `alpaca_paper` idea instead.
 
 ## Mark an approval executed or failed
 

@@ -381,9 +381,11 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
   return (
     <section className="space-y-4" aria-label="Robby">
       <div className="glass hud p-4">
-        <div className="label">Robby</div>
+        <div className="label">{lane === "paper" ? "Paper book" : "Robby"}</div>
         <p className="mt-2 text-sm text-ink-dim">
-          He proposes. Confirm an Alpaca paper idea to send that order. MCP and Individual stay advice only.
+          {lane === "paper"
+            ? "Stocks, crypto, and options for the Alpaca paper account. Nothing is sent until you tap confirm."
+            : "Advice for the Robinhood accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab."}
         </p>
       </div>
       {error && <p className="text-sm text-red">{error}</p>}
@@ -399,13 +401,14 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
       )}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]">
         <div className="order-2 space-y-4 lg:order-1">
-          {state == null ? (
-            <div className="glass hud p-4">
-              <span className="label animate-pulse">Loading ideas…</span>
-            </div>
-          ) : (
-            <SnapshotCard snapshot={state.snapshot} />
-          )}
+          {lane === "advice" &&
+            (state == null ? (
+              <div className="glass hud p-4">
+                <span className="label animate-pulse">Loading ideas…</span>
+              </div>
+            ) : (
+              <SnapshotCard snapshot={state.snapshot} />
+            ))}
           <div className="glass hud space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="label">{lane === "paper" ? "Paper ideas" : "Advice"}</div>
@@ -444,8 +447,8 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
             )}
           </div>
         </div>
-        <div className="glass hud order-1 p-4 lg:order-2">
-          {lane === "paper" ? (
+        <div className={cn("glass hud order-1 p-4 lg:order-2", lane === "paper" && "lg:col-span-1")}>
+          {lane === "advice" ? (
             <>
               <div className="label mb-3">Chat</div>
               <RobbyChat
@@ -455,7 +458,9 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
               />
             </>
           ) : (
-            <p className="text-sm text-ink-dim">These ideas are advice. The dashboard does not send them to Alpaca.</p>
+            <p className="text-sm text-ink-dim">
+              Confirm a paper idea here. The Alpaca account, positions, and order ticket are below. Chat stays on the Robinhood tab.
+            </p>
           )}
         </div>
       </div>
