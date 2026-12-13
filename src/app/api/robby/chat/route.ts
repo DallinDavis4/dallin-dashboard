@@ -4,15 +4,15 @@ import {
   isStepCount,
   streamText,
   toUIMessageStream,
-  tool,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
 import { RobbyError } from "@/lib/robby/errors";
 import { readJson, requireOwnerRead, requireOwnerWrite, robbyFailure, robbyJson } from "@/lib/robby/http";
-import { gatewayConfigured, portfolioContext, PROPOSE_TOOL_DESCRIPTION, robbyInstructions, robbyModel } from "@/lib/robby/prompt";
-import { formatIssues, ideaBodySchema, parseIdeaInput } from "@/lib/robby/schema";
-import { addChat, createIdea, listChat, loadState } from "@/lib/robby/service";
+import { proposeIdeaTool } from "@/lib/robby/chat-tools";
+import { gatewayConfigured, portfolioContext, robbyInstructions, robbyModel } from "@/lib/robby/prompt";
+import { formatIssues } from "@/lib/robby/schema";
+import { addChat, listChat, loadState } from "@/lib/robby/service";
 
 export const maxDuration = 60;
 
@@ -88,28 +88,7 @@ export async function POST(req: Request) {
       maxOutputTokens: 1500,
       stopWhen: isStepCount(4),
       tools: {
-        proposeIdea: tool({
-          description: PROPOSE_TOOL_DESCRIPTION,
-          inputSchema: ideaBodySchema.omit({ client_key: true }),
-          execute: async (input) => {
-            try {
-              const idea = parseIdeaInput(input, new Date());
-              if (!idea.ok) return { ok: false as const, error: idea.error };
-              const saved = await createIdea(idea.value, "chat");
-              return {
-                ok: true as const,
-                id: saved.id,
-                status: saved.status,
-                ticker: saved.ticker,
-                account: saved.account,
-                note: "Saved as pending. No trade has been placed.",
-              };
-            } catch (error) {
-              const message = error instanceof RobbyError ? error.message : "could not save the idea";
-              return { ok: false as const, error: message };
-            }
-          },
-        }),
+        proposeIdea: proposeIdeaTool,
       },
     });
 

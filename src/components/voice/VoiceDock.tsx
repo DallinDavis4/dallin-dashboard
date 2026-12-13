@@ -250,6 +250,23 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
       send_to_build_crew: (p: Record<string, unknown>) =>
         act({ type: "build_request", title: str(p.title), details: str(p.details) }),
       ship_build: (p: Record<string, unknown>) => act({ type: "ship_build", issue: num(p.build_number) }),
+      ask_robby: async (p: Record<string, unknown>) => {
+        markActive(lastActiveRef);
+        const message = str(p.message);
+        if (!message) return "Failed: no message to pass to Robby.";
+        try {
+          const res = await fetch("/api/robby/relay", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message }),
+          });
+          const body = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+          if (res.ok && body.reply) return `Robby replied (read this back to Dallin, it is also in the trading chat): ${body.reply}`;
+          return `Failed: ${body.error ?? res.status}`;
+        } catch {
+          return "Failed: Robby could not be reached.";
+        }
+      },
       get_trading: async () => {
         markActive(lastActiveRef);
         try {
