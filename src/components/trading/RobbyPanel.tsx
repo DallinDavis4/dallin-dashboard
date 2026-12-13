@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useId, useState } from "react";
-import { accountLabel, accountTradable } from "@/lib/robby/accounts";
+import { accountLabel, accountTradable, ideaOnTab, tabForAccount, type TradingTab } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
 import { callHeadline, usd } from "@/lib/robby/format";
@@ -29,8 +29,9 @@ function optionsLine(options: OptionsStructure): string {
   return `${name} · ${options.contracts} × ${usd(options.strike)} · exp ${options.expiration} · max loss ${usd(options.max_loss_usd)} · breakeven ${usd(options.breakeven)}`;
 }
 
-function SnapshotCard({ snapshot }: { snapshot: PortfolioSnapshot | null }) {
-  if (!snapshot) {
+function SnapshotCard({ snapshot, tab }: { snapshot: PortfolioSnapshot | null; tab: TradingTab }) {
+  const accounts = snapshot?.accounts.filter((account) => tabForAccount(account.account) === tab) ?? [];
+  if (!snapshot || accounts.length === 0) {
     return (
       <div className="glass hud p-4">
         <div className="label">Portfolio</div>
@@ -47,7 +48,7 @@ function SnapshotCard({ snapshot }: { snapshot: PortfolioSnapshot | null }) {
         </time>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        {snapshot.accounts.map((account) => (
+        {accounts.map((account) => (
           <AccountBlock key={account.account} account={account} />
         ))}
       </div>
@@ -374,7 +375,8 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
     }
   };
 
-  const ideas = (state?.ideas ?? []).filter((idea) => (lane === "paper" ? idea.account === "alpaca_paper" : idea.account !== "alpaca_paper"));
+  const tab: TradingTab = lane === "paper" ? "alpaca" : "robinhood";
+  const ideas = (state?.ideas ?? []).filter((idea) => ideaOnTab(idea, tab));
   const open = ideas.filter((idea) => idea.status === "pending" || idea.status === "approved");
   const earlier = ideas.filter((idea) => idea.status !== "pending" && idea.status !== "approved").slice(0, 8);
 
@@ -407,7 +409,7 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
                 <span className="label animate-pulse">Loading ideas…</span>
               </div>
             ) : (
-              <SnapshotCard snapshot={state.snapshot} />
+              <SnapshotCard snapshot={state.snapshot} tab={tab} />
             ))}
           <div className="glass hud space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

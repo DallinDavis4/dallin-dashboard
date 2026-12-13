@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** Create a trade idea, or update the pending idea with the same client_key. */
+/** Create a trade idea, or update the pending idea with the same client_key. Placement is src/lib/robby/accounts.ts, enforced by parseIdeaInput. */
 export async function POST(req: Request) {
   await connection();
   try {

@@ -1,5 +1,18 @@
 # Robby API
 
+## Where an idea is allowed to appear
+
+The rule lives in `src/lib/robby/accounts.ts` (`TAB_FOR_ACCOUNT`, `tabForIdea`, `alpacaOnRobinhoodReason`).
+
+- `alpaca_paper` maps to the **Alpaca** tab. Stocks, options, crypto, advice, and trade proposals for Alpaca live only there.
+- `mcp` and `individual` map to the **Robinhood** tab. That tab never renders an `alpaca_paper` row.
+
+`POST /api/robby/v1/ideas` and `PATCH /api/robby/v1/ideas/{id}` both run this rule. A `mcp` or `individual` idea is rejected with `Use account alpaca_paper` when it is Alpaca-related:
+
+- it includes an OCC symbol
+- its ticker is a crypto pair such as `BTC/USD`
+- its thesis or risks mention `paper` or `Alpaca`
+
 Robby is Dallin's investing assistant. The dashboard shows his chat, trade ideas, and approvals.
 
 Keep "mcp" (····6077) and "individual" (····7167) as advice only. Those are the Robinhood accounts. The dashboard never sends them to Alpaca. Pending ideas that were tagged `mcp` before this change stay pending and cannot be confirmed. Repost them with `"account": "alpaca_paper"` if they should trade. Ideas that already have an Alpaca order id are moved to `alpaca_paper` by the migration so the recorded order is not orphaned.
@@ -149,11 +162,11 @@ curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/ideas \
 }
 ```
 
-Only `approved` rows on `alpaca_paper` are orders the dashboard has sent or is still working. They show on the Alpaca tab, next to the account and positions. `mcp` and `individual` rows stay on the Robinhood tab as advice. This API never places an order.
+Only `approved` rows on `alpaca_paper` are orders the dashboard has sent or is still working. They show on the Alpaca tab, next to the account and positions. `mcp` and `individual` rows that are not Alpaca-related stay on the Robinhood tab as advice. The Robinhood tab does not render `alpaca_paper` rows. This API never places an order.
 
 ## Move an existing idea onto the Alpaca tab
 
-A pending idea only shows up for confirmation after its `account` is `alpaca_paper`. Pending `mcp` ideas, including ones posted before that account existed, stay on the Robinhood tab and cannot be confirmed. Update one while it is still pending. This does not send an order.
+A pending idea only shows up for confirmation after its `account` is `alpaca_paper`. Pending `mcp` ideas that are not Alpaca-related stay on the Robinhood tab and cannot be confirmed. An OCC symbol, a pair such as `BTC/USD`, or thesis or risks that mention paper or Alpaca cannot be saved on `mcp` or `individual`. Update a pending idea while it is still pending. This does not send an order.
 
 The paper CSCO call `9ae9da4d-c0bb-4c5d-9431-3366d06bf209` (`CSCO270416C00110000`) moves with:
 
