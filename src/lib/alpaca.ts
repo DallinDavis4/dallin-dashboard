@@ -164,6 +164,19 @@ export async function latestPrice(symbol: string): Promise<number | null> {
   }
 }
 
+export type Bar = { t: string; c: number };
+export const barSymbol = z.string().trim().toUpperCase().regex(/^[A-Z]{1,5}([.][A-Z])?$/, "Use a stock ticker like AAPL");
+
+/** Recent 5-minute closes (free IEX feed), oldest first. */
+export async function getBars(symbol: string): Promise<Bar[]> {
+  const start = new Date(Date.now() - 5 * 86_400_000).toISOString();
+  const r = await call<{ bars?: { t: string; c: number }[] | null }>(
+    dataBase(),
+    `/v2/stocks/${encodeURIComponent(symbol)}/bars?timeframe=5Min&start=${encodeURIComponent(start)}&limit=10000&feed=iex&sort=asc`,
+  );
+  return (r.bars ?? []).slice(-120).map((b) => ({ t: b.t, c: b.c }));
+}
+
 /** US stocks and ETFs. Amount is shares (qty) or dollars (notional, market orders only). */
 export const orderInput = z
   .object({

@@ -13,6 +13,7 @@ import {
   usd,
 } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
+import { MarketChart } from "./MarketChart";
 
 const field =
   "w-full rounded-sm border border-edge bg-black/30 px-3 py-2 font-mono text-sm text-ink outline-none focus:border-cyan/70 focus:ring-1 focus:ring-cyan/40";
@@ -128,6 +129,8 @@ export function TradingPanel() {
         {account.trading_blocked && <p className="mt-2 text-sm text-red">Alpaca has blocked trading on this account.</p>}
         {error && <p className="mt-2 text-sm text-red">{error}</p>}
       </div>
+
+      <MarketChart />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">

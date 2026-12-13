@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveDashboard";
 import type { MetricReading, Snapshot } from "@/lib/types";
 import { CardTile } from "./CardTile";
-import { CommsFeed } from "./CommsFeed";
 import { SectionRail } from "./SectionRail";
 import { Starfield } from "./Starfield";
 import { StatusBar } from "./StatusBar";
@@ -47,7 +46,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
       <Starfield />
       <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-4 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:p-5 xl:pb-5">
         <StatusBar agents={state.agents} link={link} lastSync={lastSync} mode={mode} />
-        <div className="grid flex-1 grid-cols-1 xl:min-h-0 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr_340px]">
+        <div className="grid flex-1 grid-cols-1 xl:min-h-0 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr]">
           <div className="order-2 flex flex-col md:order-none [&>nav]:flex-1">
             <SectionRail
               cards={state.cards}
@@ -75,9 +74,6 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
               </div>
             )}
           </main>
-          <div className="order-3 md:order-none md:col-span-2 xl:col-span-1 xl:min-h-0 [&>aside]:max-h-[70vh] xl:[&>aside]:h-full xl:[&>aside]:max-h-none">
-            <CommsFeed items={state.activity} fresh={changed.activity} />
-          </div>
         </div>
       </div>
       <VoiceDock state={state} onShowSection={setSection} />
