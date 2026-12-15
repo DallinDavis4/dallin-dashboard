@@ -4,7 +4,7 @@ import { assertRobby, parseId, readJson, requireJson, robbyFailure, robbyJson } 
 import { parseIdeaInput } from "@/lib/robby/schema";
 import { updateIdea } from "@/lib/robby/service";
 
-/** Replace the terms of a pending idea. Approved ideas are frozen. */
+/** Replace the terms of a pending idea. Approved ideas are frozen. Placement is src/lib/robby/accounts.ts, enforced by parseIdeaInput. */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   await connection();
   try {

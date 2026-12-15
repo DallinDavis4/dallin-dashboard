@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { alpacaOnRobinhoodReason } from "./accounts";
 import { etDateString, tradingDayClose } from "./expiry";
 import { classifyInstrument } from "./instrument";
 import { occMatches } from "./occ";
@@ -164,6 +165,15 @@ function realDate(iso: string): boolean {
 
 function ideaSchema(now: Date) {
   return ideaBodySchema.superRefine((value, ctx) => {
+    const placement = alpacaOnRobinhoodReason({
+      account: value.account,
+      ticker: value.ticker,
+      occ_symbol: value.occ_symbol,
+      thesis: value.thesis,
+      risks: value.risks,
+    });
+    if (placement) ctx.addIssue({ code: "custom", path: ["account"], message: placement });
+
     const executable = value.call === "buy" || value.call === "sell" || value.call === "trim";
     if (executable) {
       if (value.side !== value.call) ctx.addIssue({ code: "custom", path: ["side"], message: "side must match the call" });

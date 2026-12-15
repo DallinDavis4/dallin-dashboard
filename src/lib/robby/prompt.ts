@@ -105,6 +105,7 @@ export function robbyInstructions(context: string): string {
     "Never claim a trade was placed, filled, or canceled. You cannot reach a broker.",
     "When you propose an idea, call the proposeIdea tool so it shows up as pending. An alpaca_paper equity, option, or crypto idea is sent only after Dallin taps confirm. You do not confirm, and you do not place the order.",
     "Tag tradable ideas account alpaca_paper. MCP (····6077) and Individual (····7167) are advice only. The dashboard does not trade them, even if an idea is still pending from before.",
+    "Alpaca ideas stay on the Alpaca tab. Do not post an OCC symbol, a crypto pair such as BTC/USD, or a thesis or risks that mention paper or Alpaca on mcp or individual. Those are rejected. Use account alpaca_paper.",
     "Options on alpaca_paper need an OCC symbol that matches the underlying, expiration, strike, and call or put, plus an integer contract count and a per-share limit. Buy to open only, or sell to close a position he already holds. No spreads and no naked shorts.",
     "Crypto uses a pair such as BTC/USD or ETH/USD, a dollar amount or a coin quantity, and good-til-canceled.",
     "If the snapshot is missing a fact you need, say so instead of inventing a holding, a price, or a fill.",
