@@ -302,7 +302,20 @@ curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/alpaca \
   "positions": [
     { "symbol": "VTI", "qty": 10, "side": "long", "market_value": 3200, "unrealized_pl": 40, "asset_class": "us_equity" }
   ],
-  "orders": []
+  "orders": [
+    {
+      "id": "alpaca-order-uuid",
+      "symbol": "SPY",
+      "side": "sell",
+      "type": "stop",
+      "qty": 2,
+      "stop_price": 680,
+      "status": "new",
+      "order_class": "bracket",
+      "parent_order_id": "parent-order-uuid",
+      "legs": []
+    }
+  ]
 }
 ```
 
@@ -319,7 +332,9 @@ A live setting is refused even if the kill switch is on. There is no setting tha
 
 Each order is stored as an `alpaca_paper` idea with `source` `auto`. The Alpaca tab labels it `Robby auto (paper)`. A working order stays `approved` until a fill syncs it to `executed`, or a reject or cancel sets `failed`. The idempotency key is Alpaca's `client_order_id`. Sending it again returns the same idea and does not place a second order.
 
-The size cap is `ALPACA_PAPER_MAX_ORDER_USD` (default 5000). An option's size is the per-share limit times 100 times the contracts. A sell or close larger than the open long is refused, so these routes cannot open a short. Equity buys under $5 are refused. Options are one OCC symbol, buy to open or sell to close. Crypto pairs use `gtc`.
+The size cap is `ALPACA_PAPER_MAX_ORDER_USD` (default 5000). An option's size is the per-share limit times 100 times the contracts. A sell or close larger than the open long is refused, so these routes cannot open a short. Equity buys under $5 are refused. Options are one OCC symbol, buy to open or sell to close. Crypto pairs use `gtc`. Equity market and limit orders default to `time_in_force` `day`. Pass `"time_in_force": "day"` on a day trade, or `"gtc"` on a stop, stop-limit, trailing stop, bracket, or OTO. A simple market order stays day. Stops, brackets, and trailing stops are stock orders and paper only.
+
+A sell stop, including the stop on a buy bracket or OTO, has to be at least $0.01 under the current price and, when the entry is a limit, under that limit too. A buy stop has to be at least $0.01 over the current price. Alpaca uses the same base-price rule.
 
 `POST /api/robby/v1/alpaca/orders` with an `idea_id` and no symbol sends that pending `alpaca_paper` idea.
 
@@ -347,7 +362,56 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders 
 }
 ```
 
-A limit buy can send `"type": "limit"`, `"qty": 0.5`, and `"limit_price": 320` instead of `notional`.
+A limit buy can send `"type": "limit"`, `"qty": 0.5`, and `"limit_price": 320` instead of `notional`. Add `"time_in_force": "gtc"` to keep a limit working past today. The default is `day`.
+
+### Day trade with a hard stop (bracket)
+
+`order_class` `bracket` is the entry plus a take-profit and a stop. `oto` is the entry plus a stop and no take-profit. The entry `type` is `market` or `limit`. `qty` is shares. The stop is `stop_loss.stop_price`. An optional `stop_loss.limit_price` makes that leg a stop-limit and must be at or below the stop on a buy. These orders are refused on the live API.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "spy-bracket-2026-12-15",
+    "instrument": "equity",
+    "symbol": "SPY",
+    "side": "buy",
+    "type": "market",
+    "qty": 2,
+    "time_in_force": "day",
+    "order_class": "bracket",
+    "take_profit": { "limit_price": 700 },
+    "stop_loss": { "stop_price": 680 },
+    "thesis": "Day trade. Hard stop under the open."
+  }'
+```
+
+The stored idea keeps `equity_order` with the stop, the take-profit, and `time_in_force`. With SPY at 690, the stop at 680 is valid and the take-profit at 700 is valid. A stop at 691 is rejected because it is not below the price.
+
+OTO is the same body with `"order_class": "oto"` and no `take_profit`.
+
+### Stop, stop-limit, and trailing stop
+
+A sell stop closes a long. It cannot be larger than the open position.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "spy-stop-2026-12-15",
+    "instrument": "equity",
+    "symbol": "SPY",
+    "side": "sell",
+    "type": "stop",
+    "qty": 2,
+    "stop_price": 680,
+    "time_in_force": "day"
+  }'
+```
+
+`type` `stop_limit` also sends `limit_price`, at or below `stop_price` on a sell and at or above it on a buy. `type` `trailing_stop` sends `trail_price` or `trail_percent`, not both. Alpaca does not put a trailing stop inside a bracket. A trailing sell still has to leave the stop at least $0.01 under the current price.
 
 ### Crypto
 
@@ -408,6 +472,8 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/positio
 ```
 
 Closing an option also needs `"limit_price"`. A close whose position value is over the paper cap is refused. Sell a smaller quantity with the orders route.
+
+A close cancels open child stop orders on that symbol first, and the rest of their bracket or OTO group, so the shares are free to sell. A standalone stop, stop-limit, or trailing stop on the symbol is canceled too. A plain limit order with no parent is left in place. `GET /api/robby/v1/alpaca` asks Alpaca for nested orders, so open stops and child legs come back with `stop_price`, `trail_price`, `trail_percent`, `order_class`, `parent_order_id`, and `legs`.
 
 ## What the dashboard does
 

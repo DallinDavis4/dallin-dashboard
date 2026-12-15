@@ -1,5 +1,6 @@
+import { assessEquityOrder, type EquityAssessmentInput } from "./equity-stop";
 import { parseOcc } from "./occ";
-import type { OptionsStructure } from "./types";
+import type { EquityOrderSpec, OptionsStructure } from "./types";
 
 /** Exact Alpaca paper trading host. Live and any other host are refused. */
 export const PAPER_TRADING_URL = "https://paper-api.alpaca.markets";
@@ -39,7 +40,7 @@ export interface PaperOrderPlan {
   instrument: "equity" | "option" | "crypto";
   symbol: string;
   side: "buy" | "sell";
-  type: "market" | "limit";
+  type: "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
   qty: number | null;
   notional: number | null;
   limit_price: number | null;
@@ -48,17 +49,28 @@ export interface PaperOrderPlan {
   time_in_force: "day" | "gtc";
   underlying: string;
   options: OptionsStructure | null;
+  /** Set for stop, trailing stop, bracket, and OTO. Plain market and limit leave it empty. */
+  equity_order?: EquityOrderSpec | null;
+  /** A close cancels open child stops on this symbol before the sell. */
+  cancels_stops?: boolean;
 }
 
 export interface DirectOrderInput {
   instrument?: "equity" | "crypto" | "option";
   symbol: string;
   side: "buy" | "sell";
-  type?: "market" | "limit";
+  type?: "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
   qty?: number;
   notional?: number;
   limit_price?: number;
   contracts?: number;
+  time_in_force?: "day" | "gtc";
+  order_class?: "simple" | "bracket" | "oto";
+  stop_price?: number;
+  stop_limit_price?: number;
+  trail_price?: number;
+  trail_percent?: number;
+  take_profit?: number;
 }
 
 export interface Held {
@@ -140,6 +152,38 @@ function optionPlan(symbol: string, side: "buy" | "sell", contracts: number, lim
   };
 }
 
+function isAdvancedEquity(input: DirectOrderInput): boolean {
+  return (
+    input.type === "stop" ||
+    input.type === "stop_limit" ||
+    input.type === "trailing_stop" ||
+    input.order_class === "bracket" ||
+    input.order_class === "oto" ||
+    input.stop_price != null ||
+    input.stop_limit_price != null ||
+    input.trail_price != null ||
+    input.trail_percent != null ||
+    input.take_profit != null
+  );
+}
+
+function equityAssessment(input: DirectOrderInput): EquityAssessmentInput {
+  return {
+    side: input.side,
+    type: input.type ?? "market",
+    order_class: input.order_class ?? "simple",
+    qty: input.qty ?? null,
+    notional: input.notional ?? null,
+    limit_price: input.limit_price ?? null,
+    stop_price: input.stop_price ?? null,
+    stop_limit_price: input.stop_limit_price ?? null,
+    trail_price: input.trail_price ?? null,
+    trail_percent: input.trail_percent ?? null,
+    take_profit: input.take_profit ?? null,
+    time_in_force: input.time_in_force ?? null,
+  };
+}
+
 /** Build the paper order, or a reason it must not be sent. Does not call Alpaca. */
 export function planDirectOrder(input: DirectOrderInput, ctx: { price: number | null; cap: number; held: Held | null }): { ok: true; plan: PaperOrderPlan } | { ok: false; error: string } {
   const symbol = input.symbol.trim().toUpperCase();
@@ -147,7 +191,35 @@ export function planDirectOrder(input: DirectOrderInput, ctx: { price: number | 
   if (!instrument || instrumentForSymbol(symbol) !== instrument) {
     return { ok: false, error: "The symbol does not match that instrument. Equities are tickers, crypto is a pair like BTC/USD, and options are one OCC symbol." };
   }
+  if (isAdvancedEquity(input) && instrument !== "equity") {
+    return { ok: false, error: "Stops, brackets, and trailing stops are stock orders. Options stay limit orders, and crypto stays market or limit." };
+  }
+  if (instrument === "crypto" && input.time_in_force === "day") {
+    return { ok: false, error: "Crypto orders are good-til-canceled. Alpaca rejects a day order for these pairs." };
+  }
   const side = input.side;
+  if (instrument === "equity" && isAdvancedEquity(input)) {
+    const assessed = assessEquityOrder(equityAssessment(input), ctx);
+    if (!assessed.ok) return assessed;
+    return {
+      ok: true,
+      plan: {
+        instrument,
+        symbol,
+        side,
+        type: assessed.spec.type,
+        qty: assessed.qty,
+        notional: null,
+        limit_price: assessed.limit_price,
+        contracts: null,
+        estimated_usd: assessed.estimated,
+        time_in_force: assessed.time_in_force,
+        underlying: symbol,
+        options: null,
+        equity_order: assessed.spec,
+      },
+    };
+  }
   if (instrument === "option") {
     const contracts = input.contracts ?? input.qty;
     if (contracts == null || input.limit_price == null) return { ok: false, error: "Options need contracts and a per-share limit." };
@@ -162,6 +234,9 @@ export function planDirectOrder(input: DirectOrderInput, ctx: { price: number | 
   if (hasQty === hasNotional) return { ok: false, error: "Give shares or a dollar amount, not both." };
   if (type === "limit" && (input.limit_price == null || !hasQty)) return { ok: false, error: "A limit order needs a quantity and a limit price." };
   if (type === "market" && input.limit_price != null) return { ok: false, error: "Market orders cannot include a limit price." };
+  if (instrument === "equity" && type === "market" && input.time_in_force === "gtc") {
+    return { ok: false, error: "A simple market order is a day order. A bracket or OTO can be day or gtc." };
+  }
   if (type === "market" && hasNotional && input.notional! < 1) return { ok: false, error: "Dollar amounts start at $1." };
 
   let estimated: number | null = null;
@@ -199,14 +274,33 @@ export function planDirectOrder(input: DirectOrderInput, ctx: { price: number | 
       limit_price: type === "limit" ? input.limit_price! : null,
       contracts: null,
       estimated_usd: estimated,
-      time_in_force: instrument === "crypto" ? "gtc" : "day",
+      time_in_force: instrument === "crypto" ? "gtc" : (input.time_in_force ?? "day"),
       underlying: symbol,
       options: null,
     },
   };
 }
 
-const ORDER_FIELDS = new Set(["idempotency_key", "idea_id", "instrument", "symbol", "side", "type", "qty", "notional", "limit_price", "contracts", "thesis"]);
+const ORDER_FIELDS = new Set([
+  "idempotency_key",
+  "idea_id",
+  "instrument",
+  "symbol",
+  "side",
+  "type",
+  "qty",
+  "notional",
+  "limit_price",
+  "contracts",
+  "thesis",
+  "time_in_force",
+  "order_class",
+  "stop_price",
+  "trail_price",
+  "trail_percent",
+  "take_profit",
+  "stop_loss",
+]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface AutonomousOrderBody {
@@ -215,18 +309,39 @@ export interface AutonomousOrderBody {
   instrument?: "equity" | "crypto" | "option";
   symbol?: string;
   side?: "buy" | "sell";
-  type?: "market" | "limit";
+  type?: "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
   qty?: number;
   notional?: number;
   limit_price?: number;
   contracts?: number;
   thesis?: string;
+  time_in_force?: "day" | "gtc";
+  order_class?: "simple" | "bracket" | "oto";
+  stop_price?: number;
+  stop_limit_price?: number;
+  trail_price?: number;
+  trail_percent?: number;
+  take_profit?: number;
 }
 
 function numField(value: unknown, name: string): number | undefined | string {
   if (value == null) return undefined;
   if (typeof value !== "number" || !Number.isFinite(value)) return `${name} must be a number`;
   return value;
+}
+
+function parsePriceObject(value: unknown, name: string, keys: string[]): Record<string, number | undefined> | string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return `${name} must be an object`;
+  const body = value as Record<string, unknown>;
+  const extra = Object.keys(body).filter((key) => !keys.includes(key));
+  if (extra.length > 0) return `${name}.${extra[0]} is not a ${name} field`;
+  const out: Record<string, number | undefined> = {};
+  for (const key of keys) {
+    const parsed = numField(body[key], `${name}.${key}`);
+    if (typeof parsed === "string") return parsed;
+    if (parsed != null) out[key] = parsed;
+  }
+  return out;
 }
 
 export function parseOrderBody(data: unknown): { ok: true; value: AutonomousOrderBody } | { ok: false; error: string } {
@@ -255,13 +370,40 @@ export function parseOrderBody(data: unknown): { ok: true; value: AutonomousOrde
     value.side = body.side;
   }
   if (body.type != null) {
-    if (body.type !== "market" && body.type !== "limit") return { ok: false, error: "type must be market or limit" };
+    if (body.type !== "market" && body.type !== "limit" && body.type !== "stop" && body.type !== "stop_limit" && body.type !== "trailing_stop") {
+      return { ok: false, error: "type must be market, limit, stop, stop_limit, or trailing_stop" };
+    }
     value.type = body.type;
   }
-  for (const name of ["qty", "notional", "limit_price", "contracts"] as const) {
+  if (body.time_in_force != null) {
+    if (body.time_in_force !== "day" && body.time_in_force !== "gtc") return { ok: false, error: "time_in_force must be day or gtc" };
+    value.time_in_force = body.time_in_force;
+  }
+  if (body.order_class != null) {
+    if (body.order_class !== "simple" && body.order_class !== "bracket" && body.order_class !== "oto") {
+      return { ok: false, error: "order_class must be simple, bracket, or oto" };
+    }
+    value.order_class = body.order_class;
+  }
+  for (const name of ["qty", "notional", "limit_price", "contracts", "stop_price", "trail_price", "trail_percent"] as const) {
     const parsed = numField(body[name], name);
     if (typeof parsed === "string") return { ok: false, error: parsed };
     if (parsed != null) value[name] = parsed;
+  }
+  if (body.take_profit != null) {
+    const take = parsePriceObject(body.take_profit, "take_profit", ["limit_price"]);
+    if (typeof take === "string") return { ok: false, error: take };
+    const limit = take.limit_price;
+    if (limit == null) return { ok: false, error: "take_profit.limit_price is required" };
+    value.take_profit = limit;
+  }
+  if (body.stop_loss != null) {
+    if (body.stop_price != null) return { ok: false, error: "Send stop_price on a stop order, or stop_loss on a bracket or OTO, not both." };
+    const stop = parsePriceObject(body.stop_loss, "stop_loss", ["stop_price", "limit_price"]);
+    if (typeof stop === "string") return { ok: false, error: stop };
+    if (stop.stop_price == null) return { ok: false, error: "stop_loss.stop_price is required" };
+    value.stop_price = stop.stop_price;
+    if (stop.limit_price != null) value.stop_limit_price = stop.limit_price;
   }
   if (body.thesis != null) {
     if (typeof body.thesis !== "string" || body.thesis.trim().length === 0 || body.thesis.trim().length > 2000) return { ok: false, error: "thesis must be 1 to 2000 characters" };
@@ -312,6 +454,7 @@ export function planClose(symbol: string, ctx: { cap: number; held: Held | null;
       time_in_force: instrument === "crypto" ? "gtc" : "day",
       underlying: symbol.trim().toUpperCase(),
       options: null,
+      cancels_stops: true,
     },
   };
 }

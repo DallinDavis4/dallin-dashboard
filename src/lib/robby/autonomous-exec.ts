@@ -62,8 +62,9 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
     order_type: plan.type,
     limit_price: plan.limit_price,
     thesis: thesis?.trim() || AUTO_LABEL,
-    risks: "Autonomous paper order. No confirm tap.",
+    risks: plan.equity_order ? `Autonomous paper order. No confirm tap. ${plan.equity_order.order_class} ${plan.equity_order.type}.` : "Autonomous paper order. No confirm tap.",
     options: plan.options,
+    equity_order: plan.equity_order ?? null,
     reference_price: reference,
     expires_at: tradingDayClose(now).toISOString(),
     instrument: plan.instrument,
@@ -107,13 +108,31 @@ function planFromStored(idea: RobbyIdea): PaperOrderPlan | null {
       options: idea.options,
     };
   }
+  if (idea.equity_order) {
+    const spec = idea.equity_order;
+    return {
+      instrument: "equity",
+      symbol: idea.ticker,
+      side: idea.side,
+      type: spec.type,
+      qty: idea.order_qty,
+      notional: null,
+      limit_price: idea.limit_price,
+      contracts: null,
+      estimated_usd: idea.amount_usd,
+      time_in_force: spec.time_in_force,
+      underlying: idea.ticker,
+      options: null,
+      equity_order: spec,
+    };
+  }
   const qty = idea.order_qty;
   const marketNotional = idea.order_type === "market" && qty == null;
   return {
     instrument: "equity",
     symbol: idea.ticker,
     side: idea.side,
-    type: idea.order_type,
+    type: idea.order_type === "limit" ? "limit" : "market",
     qty: marketNotional ? null : qty,
     notional: marketNotional ? idea.amount_usd : null,
     limit_price: idea.order_type === "limit" ? idea.limit_price : null,
@@ -198,6 +217,13 @@ export async function submitAutonomousOrder(body: AutonomousOrderBody): Promise<
       notional: body.notional,
       limit_price: body.limit_price,
       contracts: body.contracts,
+      time_in_force: body.time_in_force,
+      order_class: body.order_class,
+      stop_price: body.stop_price,
+      stop_limit_price: body.stop_limit_price,
+      trail_price: body.trail_price,
+      trail_percent: body.trail_percent,
+      take_profit: body.take_profit,
     },
     { price, cap: paperCap(), held },
   );

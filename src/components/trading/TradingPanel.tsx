@@ -204,9 +204,14 @@ function OrderList({ title, empty, orders, mode }: { title: string; empty: strin
               <span className="min-w-0 truncate">
                 <span className={o.side === "buy" ? "text-green" : "text-red"}>{o.side.toUpperCase()}</span>{" "}
                 <span className="font-mono text-ink">
+                  {o.type && o.type !== "market" ? `${o.type.replaceAll("_", " ")} ` : ""}
                   {o.qty ?? (o.notional ? usd(o.notional) : "")} {o.symbol}
                 </span>
-                {o.limit_price ? <span className="text-ink-faint"> @ {usd(o.limit_price)}</span> : null}
+                {o.limit_price != null ? <span className="text-ink-faint"> @ {usd(o.limit_price)}</span> : null}
+                {o.stop_price != null ? <span className="text-ink-faint"> stop {usd(o.stop_price)}</span> : null}
+                {o.trail_price != null ? <span className="text-ink-faint"> trail {usd(o.trail_price)}</span> : null}
+                {o.trail_percent != null ? <span className="text-ink-faint"> trail {o.trail_percent}%</span> : null}
+                {o.parent_order_id ? <span className="text-ink-faint"> child</span> : null}
                 {o.filled_avg_price ? <span className="text-ink-faint"> · filled {o.filled_qty} @ {usd(o.filled_avg_price)}</span> : null}
               </span>
               <span className="flex shrink-0 items-center gap-2">

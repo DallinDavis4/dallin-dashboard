@@ -1,7 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import { isDemoMode } from "@/lib/env";
-import { liveOrderCapUsd, orderCapUsd } from "@/lib/order-cap";
+import { paperOrderCapUsd, liveOrderCapUsd, orderCapUsd } from "@/lib/order-cap";
+import { flattenAlpacaOrders, paperEquityBlock, type BrokerOrderView } from "@/lib/robby/equity-stop";
+import type { EquityOrderSpec } from "@/lib/robby/types";
 
 /**
  * Alpaca brokerage, server side only. Keys live in Vercel env vars and never reach the browser.
@@ -105,10 +107,18 @@ export type Order = {
   qty: number | null;
   notional: number | null;
   limit_price: number | null;
+  stop_price: number | null;
+  trail_price: number | null;
+  trail_percent: number | null;
+  hwm: number | null;
+  order_class: string | null;
+  parent_order_id: string | null;
+  time_in_force: string | null;
   filled_qty: number;
   filled_avg_price: number | null;
   status: string;
   submitted_at: string;
+  legs: Order[];
 };
 export type Clock = { is_open: boolean; next_open: string; next_close: string };
 
@@ -145,29 +155,46 @@ export async function getPositions(): Promise<Position[]> {
 }
 
 export async function getOrders(): Promise<Order[]> {
-  const os = await call<Record<string, string | null>[]>(tradingBase(), "/v2/orders?status=all&limit=50&direction=desc");
-  return os.map(toOrder);
+  const [open, closed] = await Promise.all([
+    call<unknown>(tradingBase(), "/v2/orders?status=open&limit=100&nested=true&direction=desc"),
+    call<unknown>(tradingBase(), "/v2/orders?status=closed&limit=20&nested=true&direction=desc"),
+  ]);
+  return flattenAlpacaOrders(open, closed).map(presentOrder);
 }
 
 export async function getOrder(id: string): Promise<Order> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AlpacaError("Unknown order", 400);
-  return toOrder(await call<Record<string, string | null>>(tradingBase(), `/v2/orders/${id}`));
+  return toOrder(await call<unknown>(tradingBase(), `/v2/orders/${id}?nested=true`));
 }
 
-function toOrder(o: Record<string, string | null>): Order {
+function presentOrder(view: BrokerOrderView): Order {
   return {
-    id: String(o.id),
-    symbol: String(o.symbol),
-    side: String(o.side),
-    type: String(o.type ?? o.order_type),
-    qty: num(o.qty),
-    notional: num(o.notional),
-    limit_price: num(o.limit_price),
-    filled_qty: num(o.filled_qty) ?? 0,
-    filled_avg_price: num(o.filled_avg_price),
-    status: String(o.status),
-    submitted_at: String(o.submitted_at ?? o.created_at),
+    id: view.id,
+    symbol: view.symbol,
+    side: view.side,
+    type: view.type,
+    qty: view.qty,
+    notional: view.notional,
+    limit_price: view.limit_price,
+    stop_price: view.stop_price,
+    trail_price: view.trail_price,
+    trail_percent: view.trail_percent,
+    hwm: view.hwm,
+    order_class: view.order_class,
+    parent_order_id: view.parent_order_id,
+    time_in_force: view.time_in_force,
+    filled_qty: view.filled_qty,
+    filled_avg_price: view.filled_avg_price,
+    status: view.status,
+    submitted_at: view.submitted_at,
+    legs: view.legs.map(presentOrder),
   };
+}
+
+function toOrder(raw: unknown): Order {
+  const [order] = flattenAlpacaOrders([raw], []);
+  if (!order) throw new AlpacaError("Alpaca returned an unreadable order.", 502);
+  return presentOrder(order);
 }
 
 export async function getClock(): Promise<Clock> {
@@ -230,19 +257,64 @@ export async function previewOrder(o: OrderInput): Promise<OrderPreview> {
   return { ...o, mode: tradingMode(), price, estimated_usd: estimated, market_open: clock.is_open };
 }
 
-export async function placeOrder(o: OrderInput, clientOrderId?: string): Promise<Order> {
+export async function placeOrder(o: OrderInput, clientOrderId?: string, timeInForce: "day" | "gtc" = "day"): Promise<Order> {
   await previewOrder(o); // limits are checked again at send time, never trusted from the browser
   const body: Record<string, string> = {
     symbol: o.symbol,
     side: o.side,
     type: o.type,
-    time_in_force: "day",
+    time_in_force: timeInForce,
   };
   if (o.qty !== undefined) body.qty = String(o.qty);
   if (o.notional !== undefined) body.notional = o.notional.toFixed(2);
   if (o.limit_price !== undefined) body.limit_price = String(o.limit_price);
   if (clientOrderId) body.client_order_id = clientOrderId;
-  return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+  return toOrder(await call<unknown>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
+function alpacaPrice(n: number): string {
+  return n.toFixed(2);
+}
+
+/** Stop, trailing stop, bracket, and OTO. Refuses the live API even if a caller forgets the paper guard. */
+export async function placePaperEquityOrder(
+  o: { symbol: string; side: "buy" | "sell"; spec: EquityOrderSpec; qty: number; limit_price: number | null; estimated_usd: number },
+  clientOrderId?: string,
+): Promise<Order> {
+  const blocked = paperEquityBlock(tradingMode(), tradingBase());
+  if (blocked) throw new AlpacaError(blocked, 403);
+  const max = paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD);
+  if (o.estimated_usd > max + 0.001) {
+    throw new AlpacaError(`That's about $${o.estimated_usd.toFixed(0)}, over the $${max.toFixed(0)} paper per-order limit.`, 400);
+  }
+  const spec = o.spec;
+  const body: Record<string, unknown> = {
+    symbol: o.symbol,
+    side: o.side,
+    type: spec.type === "stop_limit" ? "stop_limit" : spec.order_class === "simple" ? spec.type : spec.type,
+    time_in_force: spec.time_in_force,
+    qty: String(o.qty),
+  };
+  if (spec.order_class === "bracket" || spec.order_class === "oto") {
+    body.order_class = spec.order_class;
+    if (spec.type === "limit" && o.limit_price != null) body.limit_price = alpacaPrice(o.limit_price);
+    if (spec.order_class === "bracket" && spec.take_profit != null) body.take_profit = { limit_price: alpacaPrice(spec.take_profit) };
+    if (spec.stop_price != null) {
+      const stop: Record<string, string> = { stop_price: alpacaPrice(spec.stop_price) };
+      if (spec.stop_limit_price != null) stop.limit_price = alpacaPrice(spec.stop_limit_price);
+      body.stop_loss = stop;
+    }
+  } else if (spec.type === "stop" && spec.stop_price != null) {
+    body.stop_price = alpacaPrice(spec.stop_price);
+  } else if (spec.type === "stop_limit" && spec.stop_price != null && o.limit_price != null) {
+    body.stop_price = alpacaPrice(spec.stop_price);
+    body.limit_price = alpacaPrice(o.limit_price);
+  } else if (spec.type === "trailing_stop") {
+    if (spec.trail_price != null) body.trail_price = alpacaPrice(spec.trail_price);
+    if (spec.trail_percent != null) body.trail_percent = String(spec.trail_percent);
+  }
+  if (clientOrderId) body.client_order_id = clientOrderId;
+  return toOrder(await call<unknown>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
 const cryptoPair = z
@@ -409,7 +481,7 @@ export async function getAlpacaBook(): Promise<AlpacaBook> {
     options_trading_level: num(raw.options_trading_level),
     trading_blocked: Boolean(raw.trading_blocked || raw.account_blocked),
     positions,
-    orders: orders.slice(0, 30),
+    orders,
   };
 }
 
