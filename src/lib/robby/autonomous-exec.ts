@@ -1,14 +1,18 @@
 import "server-only";
-import { AlpacaError, longPosition, markPrice } from "@/lib/alpaca";
+import { AlpacaError, getPositions, longPosition, markPrice } from "@/lib/alpaca";
 import { paperOrderCapUsd } from "@/lib/order-cap";
 import {
   AUTO_LABEL,
   type AutonomousOrderBody,
+  type CloseBody,
   instrumentForSymbol,
   type PaperOrderPlan,
   planClose,
   planDirectOrder,
+  planSpreadOrder,
 } from "./autonomous";
+import type { CoverBook } from "./defined-risk";
+import { parseOcc } from "./occ";
 import { assertAutonomousPaper, cancelAutonomousPaperOrder, sendAutonomousTicket } from "./broker";
 import { RobbyError } from "./errors";
 import { withBrokerResult } from "./equity-order";
@@ -21,6 +25,7 @@ export interface AutonomousResult {
   idea: RobbyIdea | null;
   order: { id: string; status: string; symbol: string; side: string } | null;
   replay: boolean;
+  risk?: { strategy: string; max_loss_usd: number; max_profit_usd: number | null; breakevens: number[] } | null;
 }
 
 function paperCap(): number {
@@ -62,13 +67,18 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
     order_type: plan.type,
     limit_price: plan.limit_price,
     thesis: thesis?.trim() || AUTO_LABEL,
-    risks: plan.equity_order ? `Autonomous paper order. No confirm tap. ${plan.equity_order.order_class} ${plan.equity_order.type}.` : "Autonomous paper order. No confirm tap.",
+    risks: plan.options?.legs
+      ? `Autonomous paper order. No confirm tap. ${plan.options.structure}. Max loss $${plan.options.max_loss_usd.toFixed(2)}.`
+      : plan.equity_order
+        ? `Autonomous paper order. No confirm tap. ${plan.equity_order.order_class} ${plan.equity_order.type}.`
+        : "Autonomous paper order. No confirm tap.",
     options: plan.options,
     equity_order: plan.equity_order ?? null,
+    liquidate: plan.liquidate ?? null,
     reference_price: reference,
     expires_at: tradingDayClose(now).toISOString(),
     instrument: plan.instrument,
-    occ_symbol: plan.instrument === "option" ? plan.symbol : null,
+    occ_symbol: plan.instrument === "option" && plan.options?.order_class !== "mleg" ? plan.symbol : null,
     contracts: plan.contracts,
     order_qty: plan.qty,
     status: "approved",
@@ -90,6 +100,41 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
 
 function planFromStored(idea: RobbyIdea): PaperOrderPlan | null {
   if (idea.account !== "alpaca_paper" || (idea.side !== "buy" && idea.side !== "sell") || idea.order_type == null || idea.amount_usd == null) return null;
+  if (idea.liquidate && (idea.side === "buy" || idea.side === "sell")) {
+    return {
+      instrument: idea.instrument === "crypto" ? "crypto" : idea.instrument === "option" ? "option" : "equity",
+      symbol: idea.occ_symbol ?? idea.ticker,
+      side: "sell",
+      type: "market",
+      qty: null,
+      notional: null,
+      limit_price: null,
+      contracts: null,
+      estimated_usd: idea.amount_usd,
+      time_in_force: idea.instrument === "crypto" ? "gtc" : "day",
+      underlying: idea.ticker,
+      options: null,
+      cancels_stops: true,
+      liquidate: true,
+      broker_symbol: idea.occ_symbol ?? idea.ticker,
+    };
+  }
+  if (idea.options?.legs && idea.options.legs.length > 0 && idea.options.net_limit != null && (idea.side === "buy" || idea.side === "sell")) {
+    return {
+      instrument: "option",
+      symbol: idea.options.order_class === "mleg" ? idea.ticker : (idea.occ_symbol ?? idea.options.legs[0]?.symbol ?? idea.ticker),
+      side: idea.side,
+      type: "limit",
+      qty: idea.contracts,
+      notional: null,
+      limit_price: idea.options.net_limit,
+      contracts: idea.contracts,
+      estimated_usd: idea.amount_usd,
+      time_in_force: "day",
+      underlying: idea.ticker,
+      options: idea.options,
+    };
+  }
   if (idea.instrument === "option" || idea.instrument === "crypto") {
     const ticket = tradeTicket(idea);
     if (!ticket) return null;
@@ -191,17 +236,58 @@ async function sendLocked(locked: { idea: RobbyIdea; replay: boolean }, plan: Pa
   if (done(locked.idea)) {
     return { idea: locked.idea, order: locked.idea.alpaca_order_id ? { id: locked.idea.alpaca_order_id, status: locked.idea.alpaca_status ?? locked.idea.status, symbol: plan.symbol, side: plan.side } : null, replay: true };
   }
-  const idea = await dispatch(locked.replay ? { ...locked.idea, client_key: locked.idea.client_key ?? key } : locked.idea, planFromStored(locked.idea) ?? plan, key);
+  const sent = planFromStored(locked.idea) ?? plan;
+  const idea = await dispatch(locked.replay ? { ...locked.idea, client_key: locked.idea.client_key ?? key } : locked.idea, sent, key);
+  const options = sent.options;
   return {
     idea,
-    order: idea.alpaca_order_id ? { id: idea.alpaca_order_id, status: idea.alpaca_status ?? idea.status, symbol: plan.symbol, side: plan.side } : null,
+    order: idea.alpaca_order_id ? { id: idea.alpaca_order_id, status: idea.alpaca_status ?? idea.status, symbol: sent.options?.order_class === "mleg" ? sent.underlying : sent.symbol, side: sent.side } : null,
     replay: locked.replay,
+    risk: options?.legs
+      ? { strategy: options.structure, max_loss_usd: options.max_loss_usd, max_profit_usd: options.max_profit_usd ?? null, breakevens: options.breakevens ?? [] }
+      : null,
   };
+}
+
+async function optionBook(underlying: string): Promise<CoverBook> {
+  const positions = await getPositions();
+  const book: CoverBook = { positions: [], shares: 0, share_price: null };
+  for (const position of positions) {
+    const occ = parseOcc(position.symbol);
+    if (occ?.underlying === underlying) {
+      const qty = position.side === "short" ? -Math.abs(position.qty) : Math.abs(position.qty);
+      book.positions.push({ symbol: position.symbol.toUpperCase(), qty });
+    } else if (!occ && position.symbol.toUpperCase() === underlying && position.side === "long" && position.qty > 0) {
+      book.shares = position.qty;
+      book.share_price = position.current_price > 0 ? position.current_price : null;
+    }
+  }
+  if (book.shares > 0 && book.share_price == null) book.share_price = await markPrice(underlying, "equity");
+  return book;
+}
+
+export async function submitSpread(body: AutonomousOrderBody): Promise<AutonomousResult> {
+  assertAutonomousPaper();
+  const legs = body.legs ?? (body.position_intent === "sell_to_open" && body.symbol
+    ? [{ symbol: body.symbol, ratio_qty: 1, side: "sell" as const, position_intent: "sell_to_open" as const }]
+    : null);
+  if (!legs || body.limit_price == null) throw new RobbyError("A spread needs legs and limit_price. Positive is a debit. Negative is a credit.", 400);
+  const occ = parseOcc(legs[0]?.symbol ?? "");
+  if (!occ) throw new RobbyError("Each leg needs an OCC symbol.", 400);
+  const planned = planSpreadOrder(
+    { order_class: legs.length === 1 ? "simple" : "mleg", qty: body.qty ?? body.contracts ?? 1, limit_price: body.limit_price, legs },
+    await optionBook(occ.underlying),
+    paperCap(),
+  );
+  if (!planned.ok) throw new RobbyError(planned.error, 400);
+  const locked = await lockNew(body.idempotency_key, shell(planned.plan, body.idempotency_key, body.thesis, new Date(), null));
+  return sendLocked(locked, planned.plan, body.idempotency_key);
 }
 
 export async function submitAutonomousOrder(body: AutonomousOrderBody): Promise<AutonomousResult> {
   assertAutonomousPaper();
-  if (body.idea_id && !body.symbol) return executeIdea(body.idea_id, body.idempotency_key);
+  if (body.legs || body.order_class === "mleg" || body.position_intent === "sell_to_open") return submitSpread(body);
+  if (body.idea_id && !body.symbol && !body.legs) return executeIdea(body.idea_id, body.idempotency_key);
   if (!body.symbol || !body.side) throw new RobbyError("symbol and side are required, unless idea_id is set", 400);
   const instrument = body.instrument ?? instrumentForSymbol(body.symbol) ?? "equity";
   const needsPrice = instrument !== "option" && (body.type !== "limit" || instrument === "equity");
@@ -287,13 +373,25 @@ async function executeIdea(id: string, key: string): Promise<AutonomousResult> {
   };
 }
 
-export async function closeAutonomousPosition(input: { idempotency_key: string; symbol: string; limit_price?: number }): Promise<AutonomousResult> {
+export async function closeAutonomousPosition(input: CloseBody): Promise<AutonomousResult> {
   assertAutonomousPaper();
+  if (input.legs && input.legs.length > 0) {
+    return submitSpread({
+      idempotency_key: input.idempotency_key,
+      instrument: "option",
+      order_class: "mleg",
+      qty: input.qty ?? 1,
+      limit_price: input.limit_price,
+      legs: input.legs,
+      thesis: input.thesis,
+    });
+  }
+  if (!input.symbol) throw new RobbyError("symbol is required", 400);
   const symbol = input.symbol.trim().toUpperCase();
   const held = await longPosition(symbol);
   const kind = instrumentForSymbol(symbol);
   const price = held && held.market_value <= 0 && kind !== "option" && kind ? await markPrice(symbol, kind === "crypto" ? "crypto" : "equity") : null;
-  const planned = planClose(symbol, { cap: paperCap(), held, limit_price: input.limit_price, price });
+  const planned = planClose(symbol, { cap: paperCap(), held, limit_price: input.limit_price, price, broker_symbol: held?.symbol });
   if (!planned.ok) throw new RobbyError(planned.error, 400);
   const share = planned.plan.instrument === "equity" ? price : null;
   const locked = await lockNew(input.idempotency_key, shell(planned.plan, input.idempotency_key, AUTO_LABEL, new Date(), share));

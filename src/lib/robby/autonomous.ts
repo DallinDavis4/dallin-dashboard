@@ -1,6 +1,7 @@
+import { emptyBook, evaluateSpread, riskToOptions, type CoverBook, type SpreadLegInput } from "./defined-risk";
 import { assessEquityOrder, type EquityAssessmentInput } from "./equity-stop";
 import { parseOcc } from "./occ";
-import type { EquityOrderSpec, OptionsStructure } from "./types";
+import type { EquityOrderSpec, OptionsStructure, PositionIntent } from "./types";
 
 /** Exact Alpaca paper trading host. Live and any other host are refused. */
 export const PAPER_TRADING_URL = "https://paper-api.alpaca.markets";
@@ -53,6 +54,10 @@ export interface PaperOrderPlan {
   equity_order?: EquityOrderSpec | null;
   /** A close cancels open child stops on this symbol before the sell. */
   cancels_stops?: boolean;
+  /** Equity and crypto closes omit qty and use Alpaca's close-position endpoint. */
+  liquidate?: boolean;
+  /** Symbol as Alpaca reports the position, used by the close-position endpoint. */
+  broker_symbol?: string;
 }
 
 export interface DirectOrderInput {
@@ -65,7 +70,7 @@ export interface DirectOrderInput {
   limit_price?: number;
   contracts?: number;
   time_in_force?: "day" | "gtc";
-  order_class?: "simple" | "bracket" | "oto";
+  order_class?: "simple" | "bracket" | "oto" | "mleg";
   stop_price?: number;
   stop_limit_price?: number;
   trail_price?: number;
@@ -171,7 +176,7 @@ function equityAssessment(input: DirectOrderInput): EquityAssessmentInput {
   return {
     side: input.side,
     type: input.type ?? "market",
-    order_class: input.order_class ?? "simple",
+    order_class: input.order_class === "bracket" || input.order_class === "oto" ? input.order_class : "simple",
     qty: input.qty ?? null,
     notional: input.notional ?? null,
     limit_price: input.limit_price ?? null,
@@ -300,6 +305,8 @@ const ORDER_FIELDS = new Set([
   "trail_percent",
   "take_profit",
   "stop_loss",
+  "legs",
+  "position_intent",
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -316,12 +323,14 @@ export interface AutonomousOrderBody {
   contracts?: number;
   thesis?: string;
   time_in_force?: "day" | "gtc";
-  order_class?: "simple" | "bracket" | "oto";
+  order_class?: "simple" | "bracket" | "oto" | "mleg";
   stop_price?: number;
   stop_limit_price?: number;
   trail_price?: number;
   trail_percent?: number;
   take_profit?: number;
+  legs?: SpreadLegInput[];
+  position_intent?: "sell_to_open";
 }
 
 function numField(value: unknown, name: string): number | undefined | string {
@@ -380,8 +389,8 @@ export function parseOrderBody(data: unknown): { ok: true; value: AutonomousOrde
     value.time_in_force = body.time_in_force;
   }
   if (body.order_class != null) {
-    if (body.order_class !== "simple" && body.order_class !== "bracket" && body.order_class !== "oto") {
-      return { ok: false, error: "order_class must be simple, bracket, or oto" };
+    if (body.order_class !== "simple" && body.order_class !== "bracket" && body.order_class !== "oto" && body.order_class !== "mleg") {
+      return { ok: false, error: "order_class must be simple, bracket, oto, or mleg" };
     }
     value.order_class = body.order_class;
   }
@@ -405,30 +414,115 @@ export function parseOrderBody(data: unknown): { ok: true; value: AutonomousOrde
     value.stop_price = stop.stop_price;
     if (stop.limit_price != null) value.stop_limit_price = stop.limit_price;
   }
+  if (body.position_intent != null) {
+    if (body.position_intent !== "sell_to_open") return { ok: false, error: "position_intent on a single contract is sell_to_open for a covered call. Spreads put position_intent on each leg." };
+    value.position_intent = "sell_to_open";
+  }
+  if (body.legs != null) {
+    const legs = parseLegs(body.legs, false);
+    if (typeof legs === "string") return { ok: false, error: legs };
+    value.legs = legs;
+    if (value.order_class == null) value.order_class = "mleg";
+  }
   if (body.thesis != null) {
     if (typeof body.thesis !== "string" || body.thesis.trim().length === 0 || body.thesis.trim().length > 2000) return { ok: false, error: "thesis must be 1 to 2000 characters" };
     value.thesis = body.thesis.trim();
   }
-  if (!value.idea_id && (!value.symbol || !value.side)) return { ok: false, error: "symbol and side are required, unless idea_id is set" };
+  if (value.order_class === "mleg" && !value.legs) return { ok: false, error: "An mleg order needs a legs array." };
+  if (!value.idea_id && !value.legs && (!value.symbol || !value.side)) return { ok: false, error: "symbol and side are required, unless idea_id is set" };
+  if (value.legs && (value.symbol || value.side)) return { ok: false, error: "Put symbol and side on each leg, not on the order." };
   return { ok: true, value };
 }
 
-export function parseCloseBody(data: unknown): { ok: true; value: { idempotency_key: string; symbol: string; limit_price?: number } } | { ok: false; error: string } {
+const INTENTS = new Set(["buy_to_open", "buy_to_close", "sell_to_open", "sell_to_close"]);
+
+function parseLegs(value: unknown, inferClose: boolean): SpreadLegInput[] | string {
+  if (!Array.isArray(value)) return "legs must be an array";
+  const legs: SpreadLegInput[] = [];
+  for (const [index, raw] of value.entries()) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return `legs[${index}] must be an object`;
+    const leg = raw as Record<string, unknown>;
+    const allowed = inferClose ? ["symbol", "ratio_qty", "side", "position_intent"] : ["symbol", "ratio_qty", "side", "position_intent"];
+    const extra = Object.keys(leg).filter((key) => !allowed.includes(key));
+    if (extra.length > 0) return `legs[${index}].${extra[0]} is not a leg field`;
+    if (typeof leg.symbol !== "string" || leg.symbol.trim().length === 0) return `legs[${index}].symbol is required`;
+    if (leg.side !== "buy" && leg.side !== "sell") return `legs[${index}].side must be buy or sell`;
+    if (typeof leg.ratio_qty !== "number" || !Number.isInteger(leg.ratio_qty)) return `legs[${index}].ratio_qty must be a whole number`;
+    let intent = leg.position_intent;
+    if (intent == null && inferClose) intent = leg.side === "buy" ? "buy_to_close" : "sell_to_close";
+    if (typeof intent !== "string" || !INTENTS.has(intent)) return `legs[${index}].position_intent must be buy_to_open, buy_to_close, sell_to_open, or sell_to_close`;
+    legs.push({ symbol: leg.symbol, ratio_qty: leg.ratio_qty, side: leg.side, position_intent: intent as PositionIntent });
+  }
+  return legs;
+}
+
+export interface CloseBody {
+  idempotency_key: string;
+  symbol?: string;
+  limit_price?: number;
+  qty?: number;
+  thesis?: string;
+  legs?: SpreadLegInput[];
+}
+
+export function parseCloseBody(data: unknown): { ok: true; value: CloseBody } | { ok: false; error: string } {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "body must be an object" };
   const body = data as Record<string, unknown>;
-  const extra = Object.keys(body).filter((key) => !["idempotency_key", "symbol", "limit_price"].includes(key));
+  const extra = Object.keys(body).filter((key) => !["idempotency_key", "symbol", "limit_price", "qty", "thesis", "legs"].includes(key));
   if (extra.length > 0) return { ok: false, error: `Unknown field ${extra[0]}` };
   if (typeof body.idempotency_key !== "string" || !validIdempotencyKey(body.idempotency_key)) {
     return { ok: false, error: "idempotency_key must be 8 to 48 letters, numbers, _ or -" };
   }
-  if (typeof body.symbol !== "string" || body.symbol.trim().length === 0) return { ok: false, error: "symbol is required" };
   const limit = numField(body.limit_price, "limit_price");
   if (typeof limit === "string") return { ok: false, error: limit };
-  return { ok: true, value: { idempotency_key: body.idempotency_key.trim(), symbol: body.symbol, limit_price: limit } };
+  const qty = numField(body.qty, "qty");
+  if (typeof qty === "string") return { ok: false, error: qty };
+  let thesis: string | undefined;
+  if (body.thesis != null) {
+    if (typeof body.thesis !== "string" || body.thesis.trim().length === 0 || body.thesis.trim().length > 2000) return { ok: false, error: "thesis must be 1 to 2000 characters" };
+    thesis = body.thesis.trim();
+  }
+  let legs: SpreadLegInput[] | undefined;
+  if (body.legs != null) {
+    const parsed = parseLegs(body.legs, true);
+    if (typeof parsed === "string") return { ok: false, error: parsed };
+    legs = parsed;
+  }
+  const symbol = typeof body.symbol === "string" ? body.symbol : undefined;
+  if (!legs && (!symbol || symbol.trim().length === 0)) return { ok: false, error: "symbol is required" };
+  if (legs && limit == null) return { ok: false, error: "Closing a spread needs a net limit_price. Positive is a debit. Negative is a credit." };
+  return { ok: true, value: { idempotency_key: body.idempotency_key.trim(), symbol, limit_price: limit, qty, thesis, legs } };
 }
 
+/** Turn a validated spread or covered call into the paper plan. Does not call Alpaca. */
+export function planSpreadOrder(order: { order_class: "simple" | "mleg"; qty: number; limit_price: number; legs: SpreadLegInput[] }, book: CoverBook, cap: number): { ok: true; plan: PaperOrderPlan } | { ok: false; error: string } {
+  const evaluated = evaluateSpread(order, book, cap);
+  if (!evaluated.ok) return evaluated;
+  const risk = evaluated.risk;
+  const amount = risk.max_loss_usd > 0 ? risk.max_loss_usd : Math.abs(risk.net_debit_usd) > 0 ? Math.abs(risk.net_debit_usd) : 0.01;
+  return {
+    ok: true,
+    plan: {
+      instrument: "option",
+      symbol: risk.order_class === "mleg" ? risk.underlying : (risk.legs[0]?.symbol ?? risk.underlying),
+      side: risk.net_debit_usd >= 0 ? "buy" : "sell",
+      type: "limit",
+      qty: order.qty,
+      notional: null,
+      limit_price: order.limit_price,
+      contracts: order.qty,
+      estimated_usd: round2(amount),
+      time_in_force: "day",
+      underlying: risk.underlying,
+      options: riskToOptions(risk, order.qty),
+    },
+  };
+}
+
+export { emptyBook };
+
 /** Close the whole long. Refuses when that would exceed the paper cap or open a short. */
-export function planClose(symbol: string, ctx: { cap: number; held: Held | null; limit_price?: number; price: number | null }): { ok: true; plan: PaperOrderPlan } | { ok: false; error: string } {
+export function planClose(symbol: string, ctx: { cap: number; held: Held | null; limit_price?: number; price: number | null; broker_symbol?: string }): { ok: true; plan: PaperOrderPlan } | { ok: false; error: string } {
   const instrument = instrumentForSymbol(symbol);
   if (!instrument) return { ok: false, error: "Use a stock ticker, a pair like BTC/USD, or one OCC symbol." };
   if (!ctx.held || ctx.held.qty <= 0) return { ok: false, error: "No open long position. A close cannot open a short." };
@@ -455,6 +549,8 @@ export function planClose(symbol: string, ctx: { cap: number; held: Held | null;
       underlying: symbol.trim().toUpperCase(),
       options: null,
       cancels_stops: true,
+      liquidate: true,
+      broker_symbol: ctx.broker_symbol ?? symbol.trim().toUpperCase(),
     },
   };
 }

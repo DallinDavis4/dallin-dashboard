@@ -287,7 +287,10 @@ test("nested open orders keep child stops, and a close cancels those ids first",
   const plain = childStopIds("SPY", [view("limit-1", "limit", "new", { side: "sell", limit_price: 510 })]);
   assert.deepEqual(plain, []);
 
-  const close = planClose("SPY", { cap: 5000, held, price: 500 });
+  const close = planClose("SPY", { cap: 5000, held, price: 500, broker_symbol: "SPY" });
   assert.equal(close.ok, true);
-  if (close.ok) assert.equal(close.plan.cancels_stops, true);
+  if (close.ok) {
+    assert.equal(close.plan.cancels_stops, true);
+    assert.equal(close.plan.liquidate, true);
+  }
 });

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { accountLabel, accountTradable } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
+import { strategyLabel } from "@/lib/robby/defined-risk";
 import { describeEquity } from "@/lib/robby/equity-stop";
 import { callHeadline, usd } from "@/lib/robby/format";
 import type { AccountSnapshot, OptionsStructure, PortfolioSnapshot, RobbyIdea, RobbyState, RobbyStatus } from "@/lib/robby/types";
@@ -26,6 +27,11 @@ async function readError(res: Response): Promise<string> {
 }
 
 function optionsLine(options: OptionsStructure): string {
+  if (options.legs && options.legs.length > 0) {
+    const profit = options.max_profit_usd == null ? "unlimited" : usd(options.max_profit_usd);
+    const breaks = (options.breakevens ?? []).map((n) => usd(n)).join(", ");
+    return `${strategyLabel(options.structure, options.legs)} · max loss ${usd(options.max_loss_usd)} · max profit ${profit}${breaks ? ` · breakeven ${breaks}` : ""}`;
+  }
   const name = options.structure === "long_call" ? "Long call" : "Long put";
   return `${name} · ${options.contracts} × ${usd(options.strike)} · exp ${options.expiration} · max loss ${usd(options.max_loss_usd)} · breakeven ${usd(options.breakeven)}`;
 }

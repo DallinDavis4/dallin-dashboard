@@ -8,15 +8,60 @@ export type RobbyStatus = "pending" | "approved" | "rejected" | "executed" | "fa
 export type RobbySource = "robby" | "chat" | "auto";
 export type Instrument = "equity" | "option" | "crypto";
 
-/** Defined-risk only: long calls and puts, max loss equals the premium paid. */
+export type OptionRight = "call" | "put";
+export type PositionIntent = "buy_to_open" | "buy_to_close" | "sell_to_open" | "sell_to_close";
+
+export type OptionStructureName =
+  | "long_call"
+  | "long_put"
+  | "bull_call_spread"
+  | "bear_call_spread"
+  | "bull_put_spread"
+  | "bear_put_spread"
+  | "long_straddle"
+  | "long_strangle"
+  | "call_calendar"
+  | "put_calendar"
+  | "call_diagonal"
+  | "put_diagonal"
+  | "call_butterfly"
+  | "put_butterfly"
+  | "iron_condor"
+  | "iron_butterfly"
+  | "covered_call"
+  | "custom_spread";
+
+export interface SpreadLeg {
+  symbol: string;
+  ratio_qty: number;
+  side: "buy" | "sell";
+  position_intent: PositionIntent;
+  expiration: string;
+  strike: number;
+  right: OptionRight;
+}
+
+/**
+ * Long calls and puts keep the original fields. A spread adds the legs, a signed
+ * net limit (positive debit, negative credit), every breakeven, and max profit
+ * when it is finite.
+ */
 export interface OptionsStructure {
-  structure: "long_call" | "long_put";
+  structure: OptionStructureName;
   expiration: string;
   strike: number;
   contracts: number;
   premium_usd: number;
   max_loss_usd: number;
   breakeven: number;
+  breakevens?: number[];
+  max_profit_usd?: number | null;
+  legs?: SpreadLeg[];
+  order_class?: "simple" | "mleg";
+  /** Signed net price of one strategy unit. Present on spreads and covered calls. */
+  net_limit?: number;
+  /** Distinguishes a stored spread from a long call and from an equity stop spec. */
+  kind?: "spread_order";
 }
 
 /** Frozen copy of the order written when Dallin approves or rejects. */
@@ -94,6 +139,8 @@ export interface EquityOrderSpec {
 export interface RobbyIdea extends IdeaDraft {
   id: string;
   equity_order?: EquityOrderSpec | null;
+  /** Full close uses Alpaca DELETE /v2/positions so fractional qty is not rounded up. */
+  liquidate?: boolean | null;
   client_key: string | null;
   source: RobbySource;
   status: RobbyStatus;

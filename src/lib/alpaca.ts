@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { isDemoMode } from "@/lib/env";
 import { paperOrderCapUsd, liveOrderCapUsd, orderCapUsd } from "@/lib/order-cap";
+import { paperMlegBlock } from "@/lib/robby/defined-risk";
 import { flattenAlpacaOrders, paperEquityBlock, type BrokerOrderView } from "@/lib/robby/equity-stop";
 import type { EquityOrderSpec } from "@/lib/robby/types";
 
@@ -411,11 +412,19 @@ export async function placeOptionOrder(o: OptionOrderInput): Promise<Order> {
   return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
-/** Buy to open or sell to close. The sell path is only used after a position check. */
-export async function placeDefinedRiskOption(o: { symbol: string; side: "buy" | "sell"; qty: number; limit_price: number }, clientOrderId?: string): Promise<Order> {
-  const estimated = o.limit_price * 100 * o.qty;
-  const max = effectiveOrderCapUsd();
-  if (estimated > max) throw new AlpacaError(`That's about $${estimated.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
+/** Buy to open or sell to close. sell_to_open is a paper covered call after the risk check. */
+export async function placeDefinedRiskOption(
+  o: { symbol: string; side: "buy" | "sell"; qty: number; limit_price: number; position_intent?: "buy_to_open" | "sell_to_close" | "sell_to_open"; risk_usd?: number },
+  clientOrderId?: string,
+): Promise<Order> {
+  const intent = o.position_intent ?? (o.side === "buy" ? "buy_to_open" : "sell_to_close");
+  if (intent === "sell_to_open") {
+    const blocked = paperMlegBlock(tradingMode(), tradingBase());
+    if (blocked) throw new AlpacaError(blocked, 403);
+  }
+  const max = intent === "sell_to_open" ? paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD) : effectiveOrderCapUsd();
+  const risk = Math.max(o.limit_price * 100 * o.qty, o.risk_usd ?? 0);
+  if (risk > max + 0.001) throw new AlpacaError(`That's about $${risk.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
   const body: Record<string, string> = {
     symbol: o.symbol,
     side: o.side,
@@ -423,10 +432,36 @@ export async function placeDefinedRiskOption(o: { symbol: string; side: "buy" | 
     time_in_force: "day",
     qty: String(o.qty),
     limit_price: String(o.limit_price),
-    position_intent: o.side === "buy" ? "buy_to_open" : "sell_to_close",
+    position_intent: intent,
   };
   if (clientOrderId) body.client_order_id = clientOrderId;
-  return toOrder(await call<Record<string, string | null>>(tradingBase(), "/v2/orders", { method: "POST", body }));
+  return toOrder(await call<unknown>(tradingBase(), "/v2/orders", { method: "POST", body }));
+}
+
+/** One multi-leg option order. Positive limit is a debit, negative is a credit. Paper only. */
+export async function placePaperMleg(
+  o: { qty: number; limit_price: number; max_loss_usd: number; legs: { symbol: string; ratio_qty: number; side: "buy" | "sell"; position_intent: string }[] },
+  clientOrderId?: string,
+): Promise<Order> {
+  const blocked = paperMlegBlock(tradingMode(), tradingBase());
+  if (blocked) throw new AlpacaError(blocked, 403);
+  const max = paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD);
+  if (o.max_loss_usd > max + 0.001) throw new AlpacaError(`Max loss is about $${o.max_loss_usd.toFixed(0)}, over the $${max.toFixed(0)} paper per-order limit.`, 400);
+  const body: Record<string, unknown> = {
+    order_class: "mleg",
+    qty: String(o.qty),
+    type: "limit",
+    limit_price: o.limit_price.toFixed(2),
+    time_in_force: "day",
+    legs: o.legs.map((leg) => ({
+      symbol: leg.symbol,
+      ratio_qty: String(leg.ratio_qty),
+      side: leg.side,
+      position_intent: leg.position_intent,
+    })),
+  };
+  if (clientOrderId) body.client_order_id = clientOrderId;
+  return toOrder(await call<unknown>(tradingBase(), "/v2/orders", { method: "POST", body }));
 }
 
 export async function markPrice(symbol: string, instrument: "equity" | "crypto"): Promise<number | null> {
@@ -445,12 +480,17 @@ export function positionKey(symbol: string): string {
 }
 
 /** Long size available to sell. A short counts as no long, so a sell cannot add to it. */
-export async function longPosition(symbol: string): Promise<{ qty: number; market_value: number } | null> {
+export async function longPosition(symbol: string): Promise<{ qty: number; market_value: number; symbol: string } | null> {
   const positions = await getPositions();
   const key = positionKey(symbol);
   const hit = positions.find((p) => positionKey(p.symbol) === key);
   if (!hit || hit.side !== "long" || hit.qty <= 0) return null;
-  return { qty: hit.qty, market_value: Math.abs(hit.market_value) };
+  return { qty: hit.qty, market_value: Math.abs(hit.market_value), symbol: hit.symbol };
+}
+
+/** Close the whole position. Alpaca uses the exact available qty, so a fractional share is not rounded up. */
+export async function closePosition(symbol: string): Promise<Order> {
+  return toOrder(await call<unknown>(tradingBase(), `/v2/positions/${encodeURIComponent(symbol)}`, { method: "DELETE" }));
 }
 
 export interface AlpacaBook {
