@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { hasSupabase, assertConfigured } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { readSpreadOrder } from "./defined-risk";
 import { columnOrderType, readEquityOrder } from "./equity-stop";
 import { optionsSchema } from "./schema";
 import type { ChatLine, OptionsStructure, OrderSnapshot, PortfolioSnapshot, RobbyIdea, RobbyStatus } from "./types";
@@ -128,8 +129,18 @@ function readApproval(value: unknown): OrderSnapshot | null {
   return value as OrderSnapshot;
 }
 
+function storedLimit(idea: RobbyIdea): number | null {
+  if (idea.equity_order?.type === "stop" || idea.equity_order?.type === "trailing_stop") return null;
+  const signed = idea.options?.net_limit ?? idea.limit_price;
+  if (signed == null) return null;
+  if (signed < 0) return Math.abs(signed);
+  if (signed === 0) return null;
+  return signed;
+}
+
 function fromRow(row: Record<string, unknown>): RobbyIdea {
   const equity = readEquityOrder(row.options);
+  const spread = equity ? null : readSpreadOrder(row.options);
   const columnType = row.order_type === "limit" ? "limit" : row.order_type === "market" ? "market" : null;
   return {
     id: String(row.id),
@@ -140,11 +151,11 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     call: row.call as RobbyIdea["call"],
     side: (row.side as RobbyIdea["side"]) ?? null,
     amount_usd: num(row.amount_usd),
-    order_type: equity?.type ?? columnType,
-    limit_price: num(row.limit_price),
+    order_type: equity?.type ?? (spread ? "limit" : columnType),
+    limit_price: spread?.net_limit ?? num(row.limit_price),
     thesis: String(row.thesis ?? ""),
     risks: row.risks == null ? null : String(row.risks),
-    options: equity ? null : readOptions(row.options),
+    options: equity ? null : (spread ?? readOptions(row.options)),
     equity_order: equity,
     instrument: row.instrument === "option" || row.instrument === "crypto" ? row.instrument : "equity",
     occ_symbol: row.occ_symbol == null ? null : String(row.occ_symbol),
@@ -179,8 +190,8 @@ function toRow(idea: RobbyIdea) {
     call: idea.call,
     side: idea.side,
     amount_usd: idea.amount_usd,
-    order_type: idea.equity_order ? columnOrderType(idea.equity_order.type) : columnOrderType(idea.order_type),
-    limit_price: idea.equity_order?.type === "stop" || idea.equity_order?.type === "trailing_stop" ? null : idea.limit_price,
+    order_type: idea.equity_order ? columnOrderType(idea.equity_order.type) : idea.options?.net_limit === 0 ? "market" : columnOrderType(idea.order_type),
+    limit_price: storedLimit(idea),
     thesis: idea.thesis,
     risks: idea.risks,
     options: idea.equity_order ?? idea.options,

@@ -1,5 +1,5 @@
 import "server-only";
-import { effectiveOrderCapUsd, AlpacaError, cancelOrder, getOrder, getOrderByClientOrderId, getOrders, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, placePaperEquityOrder, tradingBaseUrl } from "@/lib/alpaca";
+import { effectiveOrderCapUsd, AlpacaError, cancelOrder, getOrder, getOrderByClientOrderId, getOrders, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, placePaperEquityOrder, placePaperMleg, tradingBaseUrl } from "@/lib/alpaca";
 import { childStopIds } from "./equity-stop";
 import { hasSupabase, isDemoMode } from "@/lib/env";
 import { autonomousPaperBlock, type PaperOrderPlan } from "./autonomous";
@@ -146,6 +146,26 @@ export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey:
           qty: plan.qty,
           limit_price: plan.limit_price,
           estimated_usd: plan.estimated_usd,
+        },
+        idempotencyKey,
+      );
+    }
+    if (plan.options?.order_class === "mleg" && plan.options.legs && plan.limit_price != null && plan.contracts != null) {
+      return await placePaperMleg(
+        { qty: plan.contracts, limit_price: plan.limit_price, max_loss_usd: plan.options.max_loss_usd, legs: plan.options.legs },
+        idempotencyKey,
+      );
+    }
+    if (plan.options?.structure === "covered_call" && plan.limit_price != null) {
+      const leg = plan.options.legs?.[0];
+      return await placeDefinedRiskOption(
+        {
+          symbol: leg?.symbol ?? plan.symbol,
+          side: "sell",
+          qty: plan.contracts ?? leg?.ratio_qty ?? 1,
+          limit_price: plan.limit_price,
+          position_intent: "sell_to_open",
+          risk_usd: plan.options.max_loss_usd,
         },
         idempotencyKey,
       );

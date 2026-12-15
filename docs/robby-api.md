@@ -451,6 +451,87 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders 
 
 A sell of that contract is sell-to-close, and it is refused when the paper account does not already hold the long.
 
+### Multi-leg options
+
+`order_class` `mleg` is one Alpaca order with 2 to 4 option legs. `qty` is how many of the strategy to trade. `limit_price` is the net price of one unit: positive means you pay a debit, negative means you receive a credit. Each leg has `symbol`, `ratio_qty`, `side`, and `position_intent`. `ratio_qty` must be in simplest form. Every short leg must be covered inside the same order by a long of the same type that expires the same day or later. A naked short is rejected. The paper cap applies to max loss, not just the debit. The idea stores `options.legs`, the thesis, max loss, max profit, and breakevens. These orders are paper only.
+
+Bull call spread (debit):
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "aapl-bull-call-2026-12-15",
+    "order_class": "mleg",
+    "qty": 1,
+    "limit_price": 2.15,
+    "thesis": "Bull call spread. Max loss is the debit.",
+    "legs": [
+      {"symbol": "AAPL270116C00190000", "ratio_qty": 1, "side": "buy", "position_intent": "buy_to_open"},
+      {"symbol": "AAPL270116C00210000", "ratio_qty": 1, "side": "sell", "position_intent": "sell_to_open"}
+    ]
+  }'
+```
+
+Iron condor (credit, so the limit is negative):
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "aapl-iron-condor-2026-12-15",
+    "order_class": "mleg",
+    "qty": 1,
+    "limit_price": -1.80,
+    "thesis": "Iron condor. Defined risk on both wings.",
+    "legs": [
+      {"symbol": "AAPL270116P00190000", "ratio_qty": 1, "side": "buy", "position_intent": "buy_to_open"},
+      {"symbol": "AAPL270116P00195000", "ratio_qty": 1, "side": "sell", "position_intent": "sell_to_open"},
+      {"symbol": "AAPL270116C00205000", "ratio_qty": 1, "side": "sell", "position_intent": "sell_to_open"},
+      {"symbol": "AAPL270116C00210000", "ratio_qty": 1, "side": "buy", "position_intent": "buy_to_open"}
+    ]
+  }'
+```
+
+Covered call. Alpaca cannot put shares in an mleg order, so this is one short call while the account already holds at least 100 shares per contract. Max loss is the shares marked to zero, minus the credit, and that amount has to sit under `ALPACA_PAPER_MAX_ORDER_USD`.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/orders \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "aapl-covered-call-2026-12-15",
+    "instrument": "option",
+    "symbol": "AAPL270116C00200000",
+    "side": "sell",
+    "position_intent": "sell_to_open",
+    "contracts": 1,
+    "limit_price": 1.50,
+    "thesis": "Covered call against shares already held."
+  }'
+```
+
+Close the whole spread as one multi-leg order. Sides are the closing sides. Omit `position_intent` and the server sets sell_to_close and buy_to_close.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/positions/close \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "idempotency_key": "close-aapl-bull-call",
+    "qty": 1,
+    "limit_price": 3.40,
+    "legs": [
+      {"symbol": "AAPL270116C00190000", "ratio_qty": 1, "side": "sell"},
+      {"symbol": "AAPL270116C00210000", "ratio_qty": 1, "side": "buy"}
+    ]
+  }'
+```
+
+The response includes `risk` with `strategy`, `max_loss_usd`, `max_profit_usd`, and `breakevens`. `GET /api/robby/v1/alpaca` adds `strategies` grouping open legs. The Alpaca tab shows that group and still lists every raw contract.
+
 ### Cancel
 
 ```bash

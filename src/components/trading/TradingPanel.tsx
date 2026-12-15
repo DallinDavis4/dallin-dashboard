@@ -13,6 +13,7 @@ import {
   type TradingState,
   usd,
 } from "@/lib/trading-client";
+import { groupStrategies } from "@/lib/robby/defined-risk";
 import { cn } from "@/lib/utils";
 import { MarketChart } from "./MarketChart";
 import { NewsFeed } from "./NewsFeed";
@@ -141,8 +142,10 @@ export function TradingPanel() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">
           <MarketChart />
+          <StrategyList positions={positions} />
           <div className="glass hud p-4">
             <div className="label mb-2">Positions</div>
+            <p className="mb-2 text-xs text-ink-faint">Every contract. Spreads are grouped above.</p>
             {positions.length === 0 ? (
               <p className="text-sm text-ink-faint">No open positions.</p>
             ) : (
@@ -188,6 +191,47 @@ export function TradingPanel() {
 
       <NewsFeed />
     </section>
+  );
+}
+
+function StrategyList({ positions }: { positions: { symbol: string; qty: number; side: string; avg_entry_price: number; current_price: number; market_value: number; unrealized_pl: number }[] }) {
+  const groups = groupStrategies(positions);
+  if (groups.length === 0) return null;
+  return (
+    <div className="glass hud p-4">
+      <div className="label mb-2">Strategies</div>
+      <ul className="space-y-3">
+        {groups.map((group) => (
+          <li key={group.id} className="border-t border-edge/60 pt-3 first:border-0 first:pt-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-display text-[11px] tracking-[0.14em] text-cyan uppercase">{group.label}</span>
+              <span className={cn("font-mono text-sm tabular-nums", tone(group.unrealized_pl_usd))}>{signed(group.unrealized_pl_usd)}</span>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                ["Net cost", usd(group.net_cost_usd)],
+                ["Value", usd(group.market_value_usd)],
+                ["Max loss", group.max_loss_usd == null ? "—" : usd(group.max_loss_usd)],
+                ["Max profit", group.max_profit_usd == null ? "Unlimited" : usd(group.max_profit_usd)],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt className="label !text-[9px]">{k}</dt>
+                  <dd className="mt-0.5 font-mono text-sm tabular-nums text-ink">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <ul className="mt-2 space-y-0.5 text-xs text-ink-dim">
+              {group.legs.map((leg) => (
+                <li key={`${group.id}-${leg.symbol}`} className="font-mono">
+                  {leg.side} {leg.qty} {leg.symbol}
+                  {leg.right === "stock" ? " shares" : ""}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
