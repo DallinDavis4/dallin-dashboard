@@ -129,6 +129,10 @@ function readApproval(value: unknown): OrderSnapshot | null {
   return value as OrderSnapshot;
 }
 
+function isCloseMarker(value: unknown): boolean {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value) && (value as { kind?: string }).kind === "close_position");
+}
+
 function storedLimit(idea: RobbyIdea): number | null {
   if (idea.equity_order?.type === "stop" || idea.equity_order?.type === "trailing_stop") return null;
   const signed = idea.options?.net_limit ?? idea.limit_price;
@@ -140,7 +144,8 @@ function storedLimit(idea: RobbyIdea): number | null {
 
 function fromRow(row: Record<string, unknown>): RobbyIdea {
   const equity = readEquityOrder(row.options);
-  const spread = equity ? null : readSpreadOrder(row.options);
+  const closing = !equity && isCloseMarker(row.options);
+  const spread = equity || closing ? null : readSpreadOrder(row.options);
   const columnType = row.order_type === "limit" ? "limit" : row.order_type === "market" ? "market" : null;
   return {
     id: String(row.id),
@@ -155,8 +160,9 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     limit_price: spread?.net_limit ?? num(row.limit_price),
     thesis: String(row.thesis ?? ""),
     risks: row.risks == null ? null : String(row.risks),
-    options: equity ? null : (spread ?? readOptions(row.options)),
+    options: equity || closing ? null : (spread ?? readOptions(row.options)),
     equity_order: equity,
+    liquidate: closing,
     instrument: row.instrument === "option" || row.instrument === "crypto" ? row.instrument : "equity",
     occ_symbol: row.occ_symbol == null ? null : String(row.occ_symbol),
     contracts: num(row.contracts) == null ? null : Math.trunc(num(row.contracts) as number),
@@ -194,7 +200,7 @@ function toRow(idea: RobbyIdea) {
     limit_price: storedLimit(idea),
     thesis: idea.thesis,
     risks: idea.risks,
-    options: idea.equity_order ?? idea.options,
+    options: idea.liquidate ? { kind: "close_position" } : (idea.equity_order ?? idea.options),
     instrument: idea.instrument,
     occ_symbol: idea.occ_symbol,
     contracts: idea.contracts,

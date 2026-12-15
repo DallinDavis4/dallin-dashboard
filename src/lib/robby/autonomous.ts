@@ -54,6 +54,10 @@ export interface PaperOrderPlan {
   equity_order?: EquityOrderSpec | null;
   /** A close cancels open child stops on this symbol before the sell. */
   cancels_stops?: boolean;
+  /** Equity and crypto closes omit qty and use Alpaca's close-position endpoint. */
+  liquidate?: boolean;
+  /** Symbol as Alpaca reports the position, used by the close-position endpoint. */
+  broker_symbol?: string;
 }
 
 export interface DirectOrderInput {
@@ -518,7 +522,7 @@ export function planSpreadOrder(order: { order_class: "simple" | "mleg"; qty: nu
 export { emptyBook };
 
 /** Close the whole long. Refuses when that would exceed the paper cap or open a short. */
-export function planClose(symbol: string, ctx: { cap: number; held: Held | null; limit_price?: number; price: number | null }): { ok: true; plan: PaperOrderPlan } | { ok: false; error: string } {
+export function planClose(symbol: string, ctx: { cap: number; held: Held | null; limit_price?: number; price: number | null; broker_symbol?: string }): { ok: true; plan: PaperOrderPlan } | { ok: false; error: string } {
   const instrument = instrumentForSymbol(symbol);
   if (!instrument) return { ok: false, error: "Use a stock ticker, a pair like BTC/USD, or one OCC symbol." };
   if (!ctx.held || ctx.held.qty <= 0) return { ok: false, error: "No open long position. A close cannot open a short." };
@@ -545,6 +549,8 @@ export function planClose(symbol: string, ctx: { cap: number; held: Held | null;
       underlying: symbol.trim().toUpperCase(),
       options: null,
       cancels_stops: true,
+      liquidate: true,
+      broker_symbol: ctx.broker_symbol ?? symbol.trim().toUpperCase(),
     },
   };
 }

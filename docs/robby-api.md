@@ -554,6 +554,8 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/positio
 
 Closing an option also needs `"limit_price"`. A close whose position value is over the paper cap is refused. Sell a smaller quantity with the orders route.
 
+A stock or crypto close uses Alpaca's close-position endpoint (`DELETE /v2/positions/{symbol}`) after canceling child stops. That sells the exact available quantity, so a fractional share such as `35.799423229` is not rounded up to `35.79942323` and rejected as insufficient qty.
+
 A close cancels open child stop orders on that symbol first, and the rest of their bracket or OTO group, so the shares are free to sell. A standalone stop, stop-limit, or trailing stop on the symbol is canceled too. A plain limit order with no parent is left in place. `GET /api/robby/v1/alpaca` asks Alpaca for nested orders, so open stops and child legs come back with `stop_price`, `trail_price`, `trail_percent`, `order_class`, `parent_order_id`, and `legs`.
 
 ## What the dashboard does

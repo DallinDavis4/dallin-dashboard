@@ -74,6 +74,7 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
         : "Autonomous paper order. No confirm tap.",
     options: plan.options,
     equity_order: plan.equity_order ?? null,
+    liquidate: plan.liquidate ?? null,
     reference_price: reference,
     expires_at: tradingDayClose(now).toISOString(),
     instrument: plan.instrument,
@@ -99,6 +100,25 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
 
 function planFromStored(idea: RobbyIdea): PaperOrderPlan | null {
   if (idea.account !== "alpaca_paper" || (idea.side !== "buy" && idea.side !== "sell") || idea.order_type == null || idea.amount_usd == null) return null;
+  if (idea.liquidate && (idea.side === "buy" || idea.side === "sell")) {
+    return {
+      instrument: idea.instrument === "crypto" ? "crypto" : idea.instrument === "option" ? "option" : "equity",
+      symbol: idea.occ_symbol ?? idea.ticker,
+      side: "sell",
+      type: "market",
+      qty: null,
+      notional: null,
+      limit_price: null,
+      contracts: null,
+      estimated_usd: idea.amount_usd,
+      time_in_force: idea.instrument === "crypto" ? "gtc" : "day",
+      underlying: idea.ticker,
+      options: null,
+      cancels_stops: true,
+      liquidate: true,
+      broker_symbol: idea.occ_symbol ?? idea.ticker,
+    };
+  }
   if (idea.options?.legs && idea.options.legs.length > 0 && idea.options.net_limit != null && (idea.side === "buy" || idea.side === "sell")) {
     return {
       instrument: "option",
@@ -371,7 +391,7 @@ export async function closeAutonomousPosition(input: CloseBody): Promise<Autonom
   const held = await longPosition(symbol);
   const kind = instrumentForSymbol(symbol);
   const price = held && held.market_value <= 0 && kind !== "option" && kind ? await markPrice(symbol, kind === "crypto" ? "crypto" : "equity") : null;
-  const planned = planClose(symbol, { cap: paperCap(), held, limit_price: input.limit_price, price });
+  const planned = planClose(symbol, { cap: paperCap(), held, limit_price: input.limit_price, price, broker_symbol: held?.symbol });
   if (!planned.ok) throw new RobbyError(planned.error, 400);
   const share = planned.plan.instrument === "equity" ? price : null;
   const locked = await lockNew(input.idempotency_key, shell(planned.plan, input.idempotency_key, AUTO_LABEL, new Date(), share));

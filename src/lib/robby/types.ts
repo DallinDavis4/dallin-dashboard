@@ -139,6 +139,8 @@ export interface EquityOrderSpec {
 export interface RobbyIdea extends IdeaDraft {
   id: string;
   equity_order?: EquityOrderSpec | null;
+  /** Full close uses Alpaca DELETE /v2/positions so fractional qty is not rounded up. */
+  liquidate?: boolean | null;
   client_key: string | null;
   source: RobbySource;
   status: RobbyStatus;

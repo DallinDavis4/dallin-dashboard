@@ -480,12 +480,17 @@ export function positionKey(symbol: string): string {
 }
 
 /** Long size available to sell. A short counts as no long, so a sell cannot add to it. */
-export async function longPosition(symbol: string): Promise<{ qty: number; market_value: number } | null> {
+export async function longPosition(symbol: string): Promise<{ qty: number; market_value: number; symbol: string } | null> {
   const positions = await getPositions();
   const key = positionKey(symbol);
   const hit = positions.find((p) => positionKey(p.symbol) === key);
   if (!hit || hit.side !== "long" || hit.qty <= 0) return null;
-  return { qty: hit.qty, market_value: Math.abs(hit.market_value) };
+  return { qty: hit.qty, market_value: Math.abs(hit.market_value), symbol: hit.symbol };
+}
+
+/** Close the whole position. Alpaca uses the exact available qty, so a fractional share is not rounded up. */
+export async function closePosition(symbol: string): Promise<Order> {
+  return toOrder(await call<unknown>(tradingBase(), `/v2/positions/${encodeURIComponent(symbol)}`, { method: "DELETE" }));
 }
 
 export interface AlpacaBook {
