@@ -3,7 +3,7 @@ export type RobbyAccount = "mcp" | "individual" | "alpaca_paper";
 
 export type RobbyCall = "buy" | "sell" | "trim" | "wait" | "skip";
 export type RobbySide = "buy" | "sell" | "trim";
-export type RobbyOrderType = "market" | "limit";
+export type RobbyOrderType = "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
 export type RobbyStatus = "pending" | "approved" | "rejected" | "executed" | "failed" | "expired";
 export type RobbySource = "robby" | "chat" | "auto";
 export type Instrument = "equity" | "option" | "crypto";
@@ -77,8 +77,23 @@ export interface IdeaDraft {
   order_qty: number | null;
 }
 
+/** Stop, trailing stop, bracket, or OTO details stored with the idea. Plain market and limit orders omit it. */
+export interface EquityOrderSpec {
+  kind: "equity_order";
+  type: "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
+  order_class: "simple" | "bracket" | "oto";
+  time_in_force: "day" | "gtc";
+  stop_price: number | null;
+  /** Limit on a stop-limit, or on the bracket stop-loss leg when that leg is a stop-limit. */
+  stop_limit_price: number | null;
+  trail_price: number | null;
+  trail_percent: number | null;
+  take_profit: number | null;
+}
+
 export interface RobbyIdea extends IdeaDraft {
   id: string;
+  equity_order?: EquityOrderSpec | null;
   client_key: string | null;
   source: RobbySource;
   status: RobbyStatus;

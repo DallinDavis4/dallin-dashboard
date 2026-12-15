@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { hasSupabase, assertConfigured } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { columnOrderType, readEquityOrder } from "./equity-stop";
 import { optionsSchema } from "./schema";
 import type { ChatLine, OptionsStructure, OrderSnapshot, PortfolioSnapshot, RobbyIdea, RobbyStatus } from "./types";
 
@@ -128,6 +129,8 @@ function readApproval(value: unknown): OrderSnapshot | null {
 }
 
 function fromRow(row: Record<string, unknown>): RobbyIdea {
+  const equity = readEquityOrder(row.options);
+  const columnType = row.order_type === "limit" ? "limit" : row.order_type === "market" ? "market" : null;
   return {
     id: String(row.id),
     client_key: row.client_key == null ? null : String(row.client_key),
@@ -137,11 +140,12 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     call: row.call as RobbyIdea["call"],
     side: (row.side as RobbyIdea["side"]) ?? null,
     amount_usd: num(row.amount_usd),
-    order_type: (row.order_type as RobbyIdea["order_type"]) ?? null,
+    order_type: equity?.type ?? columnType,
     limit_price: num(row.limit_price),
     thesis: String(row.thesis ?? ""),
     risks: row.risks == null ? null : String(row.risks),
-    options: readOptions(row.options),
+    options: equity ? null : readOptions(row.options),
+    equity_order: equity,
     instrument: row.instrument === "option" || row.instrument === "crypto" ? row.instrument : "equity",
     occ_symbol: row.occ_symbol == null ? null : String(row.occ_symbol),
     contracts: num(row.contracts) == null ? null : Math.trunc(num(row.contracts) as number),
@@ -175,11 +179,11 @@ function toRow(idea: RobbyIdea) {
     call: idea.call,
     side: idea.side,
     amount_usd: idea.amount_usd,
-    order_type: idea.order_type,
-    limit_price: idea.limit_price,
+    order_type: idea.equity_order ? columnOrderType(idea.equity_order.type) : columnOrderType(idea.order_type),
+    limit_price: idea.equity_order?.type === "stop" || idea.equity_order?.type === "trailing_stop" ? null : idea.limit_price,
     thesis: idea.thesis,
     risks: idea.risks,
-    options: idea.options,
+    options: idea.equity_order ?? idea.options,
     instrument: idea.instrument,
     occ_symbol: idea.occ_symbol,
     contracts: idea.contracts,

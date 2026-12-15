@@ -22,10 +22,16 @@ export type OrderRow = {
   qty: number | null;
   notional: number | null;
   limit_price: number | null;
+  stop_price?: number | null;
+  trail_price?: number | null;
+  trail_percent?: number | null;
+  order_class?: string | null;
+  parent_order_id?: string | null;
   filled_qty: number;
   filled_avg_price: number | null;
   status: string;
   submitted_at: string;
+  legs?: OrderRow[];
 };
 export type PositionRow = {
   symbol: string;

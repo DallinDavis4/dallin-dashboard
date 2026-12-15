@@ -1,5 +1,6 @@
 import "server-only";
-import { effectiveOrderCapUsd, AlpacaError, cancelOrder, getOrder, getOrderByClientOrderId, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, tradingBaseUrl } from "@/lib/alpaca";
+import { effectiveOrderCapUsd, AlpacaError, cancelOrder, getOrder, getOrderByClientOrderId, getOrders, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, placePaperEquityOrder, tradingBaseUrl } from "@/lib/alpaca";
+import { childStopIds } from "./equity-stop";
 import { hasSupabase, isDemoMode } from "@/lib/env";
 import { autonomousPaperBlock, type PaperOrderPlan } from "./autonomous";
 import { RobbyError } from "./errors";
@@ -115,10 +116,40 @@ function duplicateClientOrder(error: unknown): boolean {
   return error instanceof AlpacaError && /client_order_id/i.test(error.message);
 }
 
+/** Cancels open child stops and the rest of their bracket so a close can use the shares. */
+export async function cancelChildStops(symbol: string): Promise<string[]> {
+  assertAutonomousPaper();
+  const ids = childStopIds(symbol, await getOrders());
+  for (const id of ids) {
+    try {
+      await cancelOrder(id);
+    } catch (error) {
+      if (error instanceof AlpacaError && error.status < 500) continue;
+      throw error;
+    }
+  }
+  return ids;
+}
+
 /** Places one paper order. The idempotency key is Alpaca's client_order_id. */
 export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey: string) {
   assertAutonomousPaper();
   try {
+    if (plan.cancels_stops) await cancelChildStops(plan.symbol);
+    if (plan.equity_order) {
+      if (plan.qty == null) throw new RobbyError("This order needs a share quantity.", 400);
+      return await placePaperEquityOrder(
+        {
+          symbol: plan.symbol,
+          side: plan.side,
+          spec: plan.equity_order,
+          qty: plan.qty,
+          limit_price: plan.limit_price,
+          estimated_usd: plan.estimated_usd,
+        },
+        idempotencyKey,
+      );
+    }
     if (plan.instrument === "option") {
       return await placeDefinedRiskOption(
         { symbol: plan.symbol, side: plan.side, qty: plan.contracts ?? 0, limit_price: plan.limit_price ?? 0 },
@@ -126,6 +157,7 @@ export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey:
       );
     }
     if (plan.instrument === "crypto") {
+      if (plan.type !== "market" && plan.type !== "limit") throw new RobbyError("Crypto orders are market or limit.", 400);
       return await placeCryptoOrder(
         {
           symbol: plan.symbol,
@@ -138,6 +170,7 @@ export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey:
         idempotencyKey,
       );
     }
+    if (plan.type !== "market" && plan.type !== "limit") throw new RobbyError("This stock order is missing its stop details.", 400);
     if (plan.type === "market") {
       return await placeOrder(
         {
@@ -148,6 +181,7 @@ export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey:
           notional: plan.notional ?? undefined,
         },
         idempotencyKey,
+        plan.time_in_force,
       );
     }
     return await placeOrder(
@@ -159,6 +193,7 @@ export async function sendAutonomousTicket(plan: PaperOrderPlan, idempotencyKey:
         limit_price: plan.limit_price ?? undefined,
       },
       idempotencyKey,
+      plan.time_in_force,
     );
   } catch (error) {
     if (!duplicateClientOrder(error)) throw error;

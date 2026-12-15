@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { accountLabel, accountTradable } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
+import { describeEquity } from "@/lib/robby/equity-stop";
 import { callHeadline, usd } from "@/lib/robby/format";
 import type { AccountSnapshot, OptionsStructure, PortfolioSnapshot, RobbyIdea, RobbyState, RobbyStatus } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
@@ -143,7 +144,7 @@ function IdeaCard({
       <h3 className="mt-2 font-display text-sm tracking-[0.04em] text-ink">{callHeadline(idea)}</h3>
       {idea.order_type && (
         <p className="mt-1 font-mono text-xs text-ink-dim">
-          {idea.order_type === "limit" ? `Limit ${idea.limit_price == null ? "" : usd(idea.limit_price)}` : "Market"}
+          {idea.equity_order ? describeEquity(idea.equity_order, idea.limit_price) : idea.order_type === "limit" ? `Limit ${idea.limit_price == null ? "" : usd(idea.limit_price)}` : idea.order_type === "market" ? "Market" : idea.order_type?.replaceAll("_", " ")}
           {idea.options ? ` · ${optionsLine(idea.options)}` : ""}
           {ticket?.instrument === "option" ? ` · ${ticket.symbol}` : ""}
           {ticket?.instrument === "crypto" ? " · GTC" : ""}

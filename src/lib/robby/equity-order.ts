@@ -22,6 +22,7 @@ function shares(amount: number, limit: number): number {
 export function equityTicket(idea: Pick<RobbyIdea, "ticker" | "account" | "instrument" | "call" | "side" | "amount_usd" | "order_type" | "limit_price" | "options">): EquityTicket | null {
   if (idea.account !== "alpaca_paper" || idea.instrument !== "equity" || idea.options) return null;
   if (idea.side == null || idea.amount_usd == null || idea.order_type == null) return null;
+  if (idea.order_type !== "market" && idea.order_type !== "limit") return null;
   if (idea.call !== "buy" && idea.call !== "sell" && idea.call !== "trim") return null;
   if (!EQUITY_SYMBOL.test(idea.ticker)) return null;
   const side = idea.call === "buy" ? "buy" : "sell";
