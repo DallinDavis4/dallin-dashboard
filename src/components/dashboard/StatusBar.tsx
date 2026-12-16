@@ -3,7 +3,7 @@
 import { Radio, Satellite } from "lucide-react";
 import type { AgentPublic } from "@/lib/types";
 import type { LinkState } from "@/hooks/useLiveDashboard";
-import { ago, mtDate, mtTime } from "./format";
+import { ago, mtClock, mtDate } from "./format";
 import { useNow } from "./useNow";
 
 const LINK_TEXT: Record<LinkState, { label: string; color: string }> = {
@@ -26,6 +26,7 @@ export function StatusBar({
   const now = useNow();
   const online = agents.filter((a) => a.status !== "down" && a.last_seen_at && now && now - new Date(a.last_seen_at).getTime() < 15 * 60_000);
   const l = LINK_TEXT[link];
+  const clock = now ? mtClock(now) : null;
 
   return (
     <header className="glass hud flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3">
@@ -39,7 +40,10 @@ export function StatusBar({
 
       <div className="flex items-baseline gap-3" aria-label="Mountain Time">
         <span className="font-mono text-2xl tabular-nums text-cyan [text-shadow:0_0_18px_rgba(60,242,255,0.45)]" suppressHydrationWarning>
-          {now ? mtTime(now, true) : "--:--:--"}
+          {clock ? clock.time : "--:--:--"}
+        </span>
+        <span className="font-display text-xs tracking-[0.2em] text-cyan" suppressHydrationWarning>
+          {clock?.period}
         </span>
         <span className="label">{now ? `${mtDate(new Date(now))} · MT` : "MT"}</span>
       </div>

@@ -15,14 +15,33 @@ export function statusColor(s: string) {
 
 const MT = "America/Denver";
 
+/** Mountain Time on a 12-hour clock, like "10:43 PM". */
 export function mtTime(iso: string | number | Date, withSeconds = false) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: MT,
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
     second: withSeconds ? "2-digit" : undefined,
-    hour12: false,
+    hour12: true,
   }).format(new Date(iso));
+}
+
+/** The header clock: "10:43:31" and "PM" apart, so the PM can be set smaller. */
+export function mtClock(ms: number): { time: string; period: string } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: MT,
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).formatToParts(new Date(ms));
+  const get = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "";
+  return { time: `${get("hour")}:${get("minute")}:${get("second")}`, period: get("dayPeriod").toUpperCase() };
+}
+
+/** Whole US dollars with cents, like "$97,018.83" or "-$892.12". */
+export function usd(n: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
 }
 
 export function mtDate(d: Date) {
