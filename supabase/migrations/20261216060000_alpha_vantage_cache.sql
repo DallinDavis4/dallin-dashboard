@@ -83,14 +83,15 @@ begin
   end if;
 
   if v_cool is not null and v_cool > pg_catalog.now() then
-    v_wait_ms := pg_catalog.ceil(pg_catalog.extract(epoch from (v_cool - pg_catalog.now())) * 1000)::integer;
-    return pg_catalog.jsonb_build_object('ok', false, 'reason', 'cooldown', 'used', v_used, 'wait_ms', pg_catalog.greatest(v_wait_ms, 0));
+    -- extract() and greatest() are SQL syntax. Schema-qualifying either one is rejected.
+    v_wait_ms := pg_catalog.ceil(extract(epoch from (v_cool - pg_catalog.now())) * 1000)::integer;
+    return pg_catalog.jsonb_build_object('ok', false, 'reason', 'cooldown', 'used', v_used, 'wait_ms', greatest(v_wait_ms, 0));
   end if;
 
   v_gap := p_gap_ms::numeric * interval '1 millisecond';
   if v_last is not null and v_last > pg_catalog.now() - v_gap then
-    v_wait_ms := pg_catalog.ceil(pg_catalog.extract(epoch from (v_last + v_gap - pg_catalog.now())) * 1000)::integer;
-    return pg_catalog.jsonb_build_object('ok', false, 'reason', 'pace', 'used', v_used, 'wait_ms', pg_catalog.greatest(v_wait_ms, 0));
+    v_wait_ms := pg_catalog.ceil(extract(epoch from (v_last + v_gap - pg_catalog.now())) * 1000)::integer;
+    return pg_catalog.jsonb_build_object('ok', false, 'reason', 'pace', 'used', v_used, 'wait_ms', greatest(v_wait_ms, 0));
   end if;
 
   update public.alpha_vantage_usage
