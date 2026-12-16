@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { isDemoMode } from "@/lib/env";
 import { paperOrderCapUsd, liveOrderCapUsd, orderCapUsd } from "@/lib/order-cap";
+import { BARS_QUERY, HISTORY_QUERY, historyPoints, type Point, type Range } from "@/lib/portfolio";
 import { paperMlegBlock } from "@/lib/robby/defined-risk";
 import { flattenAlpacaOrders, paperEquityBlock, type BrokerOrderView } from "@/lib/robby/equity-stop";
 import type { EquityOrderSpec } from "@/lib/robby/types";
@@ -215,14 +216,29 @@ export async function latestPrice(symbol: string): Promise<number | null> {
 export type Bar = { t: string; c: number };
 
 /** Recent five-minute bars (free IEX feed), newest last. */
-export async function getBars(symbol: string): Promise<Bar[]> {
-  const start = new Date(Date.now() - 5 * 24 * 3600_000).toISOString();
+export async function getBars(symbol: string, range: Range = "1D"): Promise<Bar[]> {
+  const { timeframe, days } = BARS_QUERY[range];
+  const start = new Date(Date.now() - days * 24 * 3600_000).toISOString();
   const r = await call<{ bars?: { t: string; c: number }[] | null }>(
     dataBase(),
-    `/v2/stocks/${encodeURIComponent(symbol)}/bars?timeframe=5Min&feed=iex&limit=1000&sort=desc&start=${encodeURIComponent(start)}`,
+    `/v2/stocks/${encodeURIComponent(symbol)}/bars?timeframe=${timeframe}&feed=iex&limit=1000&sort=desc&start=${encodeURIComponent(start)}`,
   );
-  // Newest 78 bars is about one trading day.
-  return (r.bars ?? []).slice(0, 78).reverse().map((b) => ({ t: b.t, c: b.c }));
+  // For one day, the newest 78 five minute bars is about one trading day.
+  const bars = range === "1D" ? (r.bars ?? []).slice(0, 78) : (r.bars ?? []);
+  return bars.reverse().map((b) => ({ t: b.t, c: b.c }));
+}
+
+/** Account value over time, for the Trading page chart. Read only. */
+export async function getPortfolioHistory(range: Range): Promise<{ points: Point[]; base: number | null }> {
+  const { period, timeframe } = HISTORY_QUERY[range];
+  const r = await call<{ timestamp?: number[] | null; equity?: (number | null)[] | null; base_value?: number | null }>(
+    tradingBase(),
+    `/v2/account/portfolio/history?period=${period}&timeframe=${timeframe}${range === "1D" ? "&intraday_reporting=market_hours&pnl_reset=per_day" : ""}`,
+  );
+  const points = historyPoints(r);
+  // For one day the base is yesterday's close; longer ranges measure from their first point.
+  const base = range === "1D" ? (num(r.base_value) ?? points[0]?.v ?? null) : (points[0]?.v ?? null);
+  return { points, base };
 }
 
 /** US stocks and ETFs. Amount is shares (qty) or dollars (notional, market orders only). */

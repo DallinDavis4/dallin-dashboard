@@ -1,20 +1,26 @@
 import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { getBars, hasAlpaca } from "@/lib/alpaca";
+import { RANGES } from "@/lib/portfolio";
 import { failure, guard } from "@/lib/trading-route";
 
-const symbolSchema = z.string().trim().toUpperCase().regex(/^[A-Z.]{1,6}$/);
+const query = z.object({
+  symbol: z.string().trim().toUpperCase().regex(/^[A-Z.]{1,6}$/).default("SPY"),
+  range: z.enum(RANGES).default("1D"),
+});
 
-/** Five minute prices for one ticker (free IEX feed). Read only. */
+/** Prices for one ticker over a range (free IEX feed). Read only. */
 export async function GET(req: Request) {
   await connection();
   const denied = await guard(req, false);
   if (denied) return denied;
-  const parsed = symbolSchema.safeParse(new URL(req.url).searchParams.get("symbol") ?? "SPY");
-  if (!parsed.success) return NextResponse.json({ error: "Invalid ticker" }, { status: 400 });
-  if (!hasAlpaca()) return NextResponse.json({ connected: false, symbol: parsed.data, bars: [] });
+  const params = new URL(req.url).searchParams;
+  const parsed = query.safeParse({ symbol: params.get("symbol") ?? undefined, range: params.get("range") ?? undefined });
+  if (!parsed.success) return NextResponse.json({ error: "Invalid ticker or range" }, { status: 400 });
+  const { symbol, range } = parsed.data;
+  if (!hasAlpaca()) return NextResponse.json({ connected: false, symbol, range, bars: [] });
   try {
-    return NextResponse.json({ connected: true, symbol: parsed.data, bars: await getBars(parsed.data) });
+    return NextResponse.json({ connected: true, symbol, range, bars: await getBars(symbol, range) });
   } catch (e) {
     return failure(e, "bars");
   }

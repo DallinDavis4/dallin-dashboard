@@ -1,7 +1,7 @@
 "use client";
 
-import { RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchTrading,
   isOpen,
@@ -17,6 +17,7 @@ import { groupStrategies } from "@/lib/robby/defined-risk";
 import { cn } from "@/lib/utils";
 import { MarketChart } from "./MarketChart";
 import { NewsFeed } from "./NewsFeed";
+import { HoldingDetail, HoldingsList, PortfolioHero, signed, tone } from "./PortfolioView";
 
 const field =
   "w-full rounded-sm border border-edge bg-black/30 px-3 py-2 font-mono text-sm text-ink outline-none focus:border-cyan/70 focus:ring-1 focus:ring-cyan/40";
@@ -41,14 +42,14 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
   );
 }
 
-const signed = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
-const tone = (n: number) => (n > 0 ? "text-green" : n < 0 ? "text-red" : "text-ink-dim");
 
 /** Live Alpaca account, positions, orders and an order ticket. Shown in the Trading section. */
 export function TradingPanel() {
   const [data, setData] = useState<TradingState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const topRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,97 +97,50 @@ export function TradingPanel() {
   const { account, positions, orders, clock, mode } = data;
   const openOrders = orders.filter(isOpen);
   const recentOrders = orders.filter((o) => !isOpen(o));
-  const invested = positions.reduce((n, p) => n + p.market_value, 0);
-  const unrealized = positions.reduce((n, p) => n + p.unrealized_pl, 0);
+  const held = positions.find((p) => p.symbol === selected) ?? null;
   return (
     <section className="space-y-4" aria-label="Trading">
-      <div className="glass hud p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="label">Alpaca</span>
-            <span
-              className={cn(
-                "rounded-sm border px-1.5 py-0.5 font-display text-[9px] tracking-[0.2em]",
-                mode === "live" ? "border-red/60 text-red" : "border-amber/50 text-amber",
-              )}
-            >
-              {mode === "live" ? "LIVE" : "PAPER"}
-            </span>
-            <span className={cn("label !text-[9px]", clock.is_open ? "!text-green" : "")}>
-              {clock.is_open ? "Market open" : "Market closed"}
-            </span>
-          </div>
-          <button type="button" onClick={() => void load()} className="text-ink-faint hover:text-ink" aria-label="Refresh trading data">
-            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-          </button>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:items-start">
+        <div ref={topRef} className="min-w-0 scroll-mt-4 space-y-2">
+          {held ? (
+            <HoldingDetail
+              position={held}
+              equity={account.equity}
+              onBack={() => setSelected(null)}
+              actions={held.side === "long" ? <SellButton symbol={held.symbol} qty={held.qty} /> : undefined}
+            />
+          ) : (
+            <PortfolioHero
+              account={account}
+              positions={positions}
+              mode={mode}
+              marketOpen={clock.is_open}
+              loading={loading}
+              onRefresh={() => void load()}
+            />
+          )}
+          {account.trading_blocked && <p className="text-sm text-red">Alpaca has blocked trading on this account.</p>}
+          {error && <p className="text-sm text-red">{error}</p>}
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            ["Equity", usd(account.equity), "text-ink"],
-            ["Today", `${signed(account.day_pl)} (${(account.day_pl_pct * 100).toFixed(2)}%)`, tone(account.day_pl)],
-            ["Buying power", usd(account.buying_power), "text-ink"],
-            ["Cash", usd(account.cash), "text-ink"],
-            ["Invested", usd(invested), "text-ink"],
-            ["Open P&L", signed(unrealized), tone(unrealized)],
-          ].map(([k, v, c]) => (
-            <div key={k}>
-              <dt className="label !text-[9px]">{k}</dt>
-              <dd className={cn("mt-1 font-mono text-lg tabular-nums", c)}>{v}</dd>
-            </div>
-          ))}
-        </dl>
-        {account.trading_blocked && <p className="mt-2 text-sm text-red">Alpaca has blocked trading on this account.</p>}
-        {error && <p className="mt-2 text-sm text-red">{error}</p>}
-      </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="space-y-4">
-          <MarketChart />
+        <aside className="space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <HoldingsList
+            positions={positions}
+            selected={held?.symbol ?? null}
+            onSelect={(symbol) => {
+              setSelected(symbol);
+              topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
+          <OrderTicket maxUsd={data.max_order_usd} />
+        </aside>
+
+        <div className="min-w-0 space-y-4">
           <StrategyList positions={positions} />
-          <div className="glass hud p-4">
-            <div className="label mb-2">Positions</div>
-            <p className="mb-2 text-xs text-ink-faint">Every contract. Spreads are grouped above.</p>
-            {positions.length === 0 ? (
-              <p className="text-sm text-ink-faint">No open positions.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="label !text-[9px] text-left">
-                      <th className="pb-1 font-normal">Symbol</th>
-                      <th className="pb-1 pl-3 text-right font-normal">Qty</th>
-                      <th className="hidden pb-1 pl-3 text-right font-normal sm:table-cell">Price</th>
-                      <th className="pb-1 pl-3 text-right font-normal">Value</th>
-                      <th className="pb-1 pl-3 text-right font-normal">P&amp;L</th>
-                      <th className="pb-1 pl-2 font-normal"><span className="sr-only">Sell</span></th>
-                    </tr>
-                  </thead>
-                  <tbody className="font-mono tabular-nums">
-                    {positions.map((p) => (
-                      <tr key={p.symbol} className="border-t border-edge/60">
-                        <td className="py-1.5 text-ink">{p.symbol}</td>
-                        <td className="py-1.5 pl-3 text-right text-ink-dim">{p.qty}</td>
-                        <td className="hidden py-1.5 pl-3 text-right text-ink-dim sm:table-cell">{usd(p.current_price)}</td>
-                        <td className="py-1.5 pl-3 text-right text-ink">{usd(p.market_value)}</td>
-                        <td className={cn("py-1.5 pl-3 text-right", tone(p.unrealized_pl))}>
-                          {signed(p.unrealized_pl)} <span className="block text-[11px] sm:inline">({(p.unrealized_plpc * 100).toFixed(1)}%)</span>
-                        </td>
-                        <td className="py-1.5 pl-2 text-right">
-                          {p.side === "long" && <SellButton symbol={p.symbol} qty={p.qty} />}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
           <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={mode} />
           <OrderList title="Recent orders" empty="No orders yet." orders={recentOrders.slice(0, 15)} mode={mode} />
+          <MarketChart />
         </div>
-
-        <OrderTicket maxUsd={data.max_order_usd} />
       </div>
 
       <NewsFeed />
