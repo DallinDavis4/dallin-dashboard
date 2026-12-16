@@ -5,9 +5,11 @@ import { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveDashboard";
 import type { MetricReading, Snapshot } from "@/lib/types";
 import { CardTile } from "./CardTile";
+import { HeroDeck, TELEMETRY_ONLY } from "./HeroDeck";
 import { SectionRail } from "./SectionRail";
 import { Starfield } from "./Starfield";
 import { StatusBar } from "./StatusBar";
+import { SPACE } from "./space";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
 import { cn } from "@/lib/utils";
@@ -47,7 +49,8 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
   const cards = useMemo(
     () =>
       state.cards
-        .filter((c) => !section || c.section === section)
+        // The "All" view shows balance and P&L in the telemetry panel, so their cards stay in the Trading sector only.
+        .filter((c) => (section ? c.section === section : !TELEMETRY_ONLY.has(c.key)))
         .sort(
           (a, b) =>
             (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
@@ -59,6 +62,11 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
 
   return (
     <>
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center"
+        style={{ backgroundImage: `linear-gradient(180deg, rgba(2,3,10,0.35), rgba(2,3,10,0.1) 45%, rgba(2,3,10,0.2)), url(${SPACE.backdrop})` }}
+      />
       <Starfield />
       <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-4 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:p-5 xl:pb-5">
         <StatusBar agents={agents} link={link} lastSync={lastSync} mode={mode} />
@@ -73,6 +81,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
             />
           </div>
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
+            {section === null && <HeroDeck cards={state.cards} />}
             {section === "Trading" && (
               <div className="rh-theme space-y-4">
                 <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-full border border-edge bg-[#f4f6f8] p-0.5">

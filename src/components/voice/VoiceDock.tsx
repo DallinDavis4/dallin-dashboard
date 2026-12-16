@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "@/lib/types";
 import { describe, fetchTrading, isOpen, onAnnounce, onStage, previewOrder, stage } from "@/lib/trading-client";
+import { SPACE } from "@/components/dashboard/space";
+import { clearJarvis, publishJarvis } from "./jarvisSignal";
 
 /**
  * Voice link to the ElevenLabs agent ("Jarvis").
@@ -406,6 +408,12 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
         : "JARVIS";
   const tone = live ? (isSpeaking ? "var(--color-cyan)" : "var(--color-violet)") : waiting ? "var(--color-amber)" : "var(--color-cyan)";
 
+  // Let the Jarvis core panel show the same state and act as a second tap target for this same button.
+  useEffect(() => {
+    publishJarvis({ label, tone, busy, live }, () => (live ? conv.endSession() : void start()));
+  }, [label, tone, busy, live, conv, start]);
+  useEffect(() => clearJarvis, []);
+
   return (
     <div data-voice-dock className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-40 flex flex-col items-end gap-3 lg:bottom-6 lg:right-6">
       <AnimatePresence>
@@ -484,11 +492,13 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
             className={`absolute inset-[7px] rounded-full border border-dashed ${busy || live ? "animate-[spin_9s_linear_infinite]" : waiting ? "animate-pulse" : ""}`}
             style={{ borderColor: tone, opacity: 0.45 }}
           />
-          <div
+          {/* eslint-disable-next-line @next/next/no-img-element -- remote 3D art, shown as is */}
+          <img
+            src={SPACE.planet}
+            alt=""
             aria-hidden
-            className="absolute inset-[16px] rounded-full bg-[radial-gradient(circle,rgba(60,242,255,0.55),rgba(60,242,255,0.08)_70%)] transition group-hover:brightness-125"
+            className="absolute inset-[3px] size-[calc(100%-6px)] object-contain transition group-hover:brightness-125"
           />
-          <Mic className="relative size-5" strokeWidth={1.75} />
         </button>
       </div>
       <span className="label pointer-events-none !text-[9px] !tracking-[0.3em]" style={{ color: tone }}>

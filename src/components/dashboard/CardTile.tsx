@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { CountUp } from "./CountUp";
 import { ago, statusColor } from "./format";
 import { Sparkline } from "./Sparkline";
+import { sectionFigure } from "./space";
 import { useNow } from "./useNow";
 
 export function CardTile({ card, series, flash }: { card: Card; series: MetricReading[]; flash: boolean }) {
@@ -45,8 +46,10 @@ export function CardTile({ card, series, flash }: { card: Card; series: MetricRe
       className={cn("glass hud flex min-h-[180px] flex-col gap-3 p-4", flash && "border-cyan/60")}
       aria-label={card.title}
     >
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <header className="flex items-start gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element -- remote 3D art, shown as is */}
+        <img src={sectionFigure(card.section)} alt="" aria-hidden loading="lazy" className="-ml-1 -mt-1 size-12 shrink-0 object-contain" />
+        <div className="min-w-0 flex-1 pt-0.5">
           <div className="label !text-[9px] truncate">{card.section}</div>
           <h3 className="mt-1 truncate font-display text-[13px] font-medium tracking-[0.14em] text-ink uppercase">{card.title}</h3>
         </div>
