@@ -2,7 +2,6 @@
 
 /* eslint-disable @next/next/no-img-element -- remote 3D art, shown as is */
 import type { Card } from "@/lib/types";
-import { toggleJarvis, useJarvis } from "@/components/voice/jarvisSignal";
 import { ago, usd } from "./format";
 import { SPACE } from "./space";
 import { useNow } from "./useNow";
@@ -13,43 +12,14 @@ export const TELEMETRY_ONLY = new Set<string>([TELEMETRY_KEYS.balance, TELEMETRY
 
 const num = (c: Card | undefined) => (typeof c?.data?.value === "number" ? c.data.value : null);
 
-/** Top of the "All" view: the Jarvis core and the trading telemetry. */
+/** Top of the "All" view: the trading telemetry. Jarvis stays in the small dock at the bottom of the screen. */
 export function HeroDeck({ cards }: { cards: Card[] }) {
   const byKey = (k: string) => cards.find((c) => c.key === k);
   const balance = byKey(TELEMETRY_KEYS.balance);
   const pnl = byKey(TELEMETRY_KEYS.pnl);
   const positions = byKey(TELEMETRY_KEYS.positions);
-  const hasTelemetry = Boolean(balance || pnl || positions);
-
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(240px,300px)_1fr]">
-      <JarvisCore />
-      {hasTelemetry && <Telemetry balance={balance} pnl={pnl} positions={positions} />}
-    </div>
-  );
-}
-
-function JarvisCore() {
-  const j = useJarvis();
-  return (
-    <button
-      type="button"
-      onClick={() => toggleJarvis()}
-      disabled={j.busy}
-      aria-label={j.live ? "End voice session with Jarvis" : "Talk to Jarvis"}
-      className="glass hud group flex flex-col items-center justify-center gap-3 px-6 py-6 text-center shadow-[0_0_60px_-10px_rgba(60,242,255,0.25)] transition hover:border-cyan/40 disabled:cursor-wait"
-    >
-      <img
-        src={SPACE.planet}
-        alt=""
-        className="size-44 object-contain drop-shadow-[0_0_30px_rgba(60,242,255,0.35)] transition duration-500 group-hover:scale-[1.04] group-hover:brightness-110 lg:size-48"
-      />
-      <span className="font-display text-[13px] font-semibold tracking-[0.32em] text-ink">JARVIS</span>
-      <span className="label !text-[9px] !tracking-[0.3em]" style={{ color: j.tone }}>
-        {j.label === "JARVIS" ? "TAP TO TALK" : j.label}
-      </span>
-    </button>
-  );
+  if (!balance && !pnl && !positions) return null;
+  return <Telemetry balance={balance} pnl={pnl} positions={positions} />;
 }
 
 function Telemetry({ balance, pnl, positions }: { balance?: Card; pnl?: Card; positions?: Card }) {
@@ -84,7 +54,7 @@ function Telemetry({ balance, pnl, positions }: { balance?: Card; pnl?: Card; po
           />
           <Readout label="Open positions" value={pos === null ? "–" : String(pos)} note={positions?.body} edge="var(--color-violet)" />
         </div>
-        <img src={SPACE.globe} alt="" aria-hidden className="hidden size-32 shrink-0 object-contain opacity-90 xl:block" />
+        <img src={SPACE.globe} alt="" aria-hidden className="hidden size-32 shrink-0 object-contain opacity-90 md:block" />
       </div>
     </section>
   );

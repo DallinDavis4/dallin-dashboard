@@ -6,7 +6,6 @@ const HOST = "https://res.cloudinary.com/subframe/image/upload";
 
 export const SPACE = {
   backdrop: `${HOST}/v1797400267/uploads/55642/bdb4cgyq8t4g75yzuplp.jpg`,
-  planet: `${HOST}/v1797400269/uploads/55642/ua4hi2pfzftrezcgihuf.png`,
   globe: `${HOST}/v1797400268/uploads/55642/i2smhvknoivqn7ifk2fa.png`,
   station: `${HOST}/v1797400281/uploads/55642/tekezaut3ywohehc5pkj.png`,
   radar: `${HOST}/v1797400281/uploads/55642/uf4m7nslbv4wnr2thivp.png`,
