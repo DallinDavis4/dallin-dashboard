@@ -11,6 +11,7 @@ import { StatusBar } from "./StatusBar";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
 import { cn } from "@/lib/utils";
+import { MarketLeads } from "@/components/trading/MarketLeads";
 import { TradingPanel } from "@/components/trading/TradingPanel";
 
 const RobbyPanel = dynamic(() => import("@/components/trading/RobbyPanel").then((m) => m.RobbyPanel), {
@@ -74,7 +75,9 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
           </div>
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
             {section === "Trading" && (
-              <div className="rh-theme space-y-4">
+              <div className="space-y-4">
+                <MarketLeads />
+                <div className="rh-theme space-y-4">
                 <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-full border border-edge bg-[#f4f6f8] p-0.5">
                   {(["robinhood", "alpaca"] as const).map((t) => (
                     <button
@@ -98,6 +101,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                 <div role="tabpanel" hidden={account !== "alpaca"} className="space-y-4">
                   <RobbyPanel lane="paper" />
                   <TradingPanel />
+                </div>
                 </div>
               </div>
             )}
