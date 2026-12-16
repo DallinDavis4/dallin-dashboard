@@ -5,6 +5,7 @@ import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "@/lib/types";
+import { SPACE } from "@/components/dashboard/space";
 import { describe, fetchTrading, isOpen, onAnnounce, onStage, previewOrder, stage } from "@/lib/trading-client";
 
 /**
@@ -484,11 +485,20 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
             className={`absolute inset-[7px] rounded-full border border-dashed ${busy || live ? "animate-[spin_9s_linear_infinite]" : waiting ? "animate-pulse" : ""}`}
             style={{ borderColor: tone, opacity: 0.45 }}
           />
-          <div
+          {/* eslint-disable-next-line @next/next/no-img-element -- remote 3D art, shown as is */}
+          <img
+            src={SPACE.jarvis}
+            alt=""
             aria-hidden
-            className="absolute inset-[16px] rounded-full bg-[radial-gradient(circle,rgba(60,242,255,0.55),rgba(60,242,255,0.08)_70%)] transition group-hover:brightness-125"
+            className="absolute inset-[9px] size-[calc(100%-18px)] object-contain drop-shadow-[0_0_10px_rgba(60,242,255,0.45)] transition group-hover:brightness-125"
           />
-          <Mic className="relative size-5" strokeWidth={1.75} />
+          <span
+            aria-hidden
+            className="absolute -bottom-0.5 -right-0.5 grid size-6 place-items-center rounded-full border bg-[rgba(2,3,10,0.85)]"
+            style={{ borderColor: tone }}
+          >
+            <Mic className="size-3" strokeWidth={2} />
+          </span>
         </button>
       </div>
       <span className="label pointer-events-none !text-[9px] !tracking-[0.3em]" style={{ color: tone }}>
