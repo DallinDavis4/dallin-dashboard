@@ -558,6 +558,85 @@ A stock or crypto close uses Alpaca's close-position endpoint (`DELETE /v2/posit
 
 A close cancels open child stop orders on that symbol first, and the rest of their bracket or OTO group, so the shares are free to sell. A standalone stop, stop-limit, or trailing stop on the symbol is canceled too. A plain limit order with no parent is left in place. `GET /api/robby/v1/alpaca` asks Alpaca for nested orders, so open stops and child legs come back with `stop_price`, `trail_price`, `trail_percent`, `order_class`, `parent_order_id`, and `legs`.
 
+## Alpha Vantage market data
+
+These routes are read-only. They do not place, cancel, or stage an order. They are neutral market data: the same numbers for a lead on the Alpaca tab or the Robinhood tab. Account-specific books stay on their own tabs.
+
+The key is `ALPHA_VANTAGE_API_KEY`, server-only. Never prefix it with `NEXT_PUBLIC_` and never send it to the browser. A missing key returns:
+
+```json
+{ "error": "alpha_vantage_not_configured" }
+```
+
+HTTP 503. The trading panel then says Alpha Vantage is not configured.
+
+The key is the free tier: 25 requests per UTC day, and at most one request per second. Responses are cached in Supabase (`alpha_vantage_cache`). A fresh row is served without calling Alpha Vantage. Quotes stay fresh for 15 minutes, top gainers and losers for 30 minutes, news sentiment for 60 minutes, daily bars for 4 hours, and overview, earnings, and the earnings calendar for 24 hours.
+
+Alpha Vantage sometimes answers with a top-level `Note` or `Information` string about call frequency instead of data. That body is not stored as a successful payload. If a previous row exists, the route returns it with `"stale": true` and `stale_reason` `rate_limited`. If nothing is cached, the route returns 429 `{ "error": "alpha_vantage_rate_limited" }`. The same stale path is used when the local daily counter is already at 25 (`stale_reason` `daily_limit`, or 429 `alpha_vantage_daily_limit` when there is nothing to serve). A failed call backs off for about a minute so a refresh loop cannot spend the rest of the day.
+
+Numbered keys such as `"05. price"` are returned as camelCase (`price`, `changePercent`). Every payload includes `source` `alpha_vantage`, `fetched_at`, `cached`, and `stale`.
+
+Apply `supabase/migrations/20261216060000_alpha_vantage_cache.sql` before using these routes. Deploy does not apply it. Until it is applied, Supabase mode returns 503 `{ "error": "alpha_vantage_cache_unavailable" }`.
+
+`GET /api/robby/v1/alphavantage/quote?symbol=IBM`
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alphavantage/quote?symbol=IBM" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "source": "alpha_vantage",
+  "fetched_at": "2026-12-16T15:00:00.000Z",
+  "cached": true,
+  "stale": false,
+  "symbol": "IBM",
+  "quote": { "symbol": "IBM", "price": 182.79, "change": -0.3, "changePercent": -0.1639 }
+}
+```
+
+`GET /api/robby/v1/alphavantage/overview?symbol=IBM` is company fundamentals (name, sector, market cap, PE, EPS, and the rest of OVERVIEW, with PascalCase keys turned into camelCase).
+
+`GET /api/robby/v1/alphavantage/earnings?symbol=IBM` returns `annualEarnings` and `quarterlyEarnings`.
+
+`GET /api/robby/v1/alphavantage/earnings-calendar` takes an optional `symbol` and `horizon` (`3month`, `6month`, or `12month`, default `3month`). The upstream file is CSV. The route returns JSON. Without a symbol, the soonest 100 reports are returned and `truncated` is true when there are more.
+
+`GET /api/robby/v1/alphavantage/news` calls NEWS_SENTIMENT. Optional `tickers` (comma-separated, up to 8) and `topics` (up to 3, for example `technology` or `financial_markets`). `limit` defaults to 15 and maxes at 50. Items are trimmed to `title`, `url`, `source`, `timePublished`, `overallSentimentScore`, `overallSentimentLabel`, and `tickerSentiment`. `timePublished` keeps the clock time Alpha Vantage sent (`2026-12-16T15:00:00`) and does not invent a timezone.
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alphavantage/news?tickers=AAPL,MSFT&topics=technology&limit=10" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+`GET /api/robby/v1/alphavantage/movers` is TOP_GAINERS_LOSERS: `topGainers`, `topLosers`, and `mostActivelyTraded`, each with `ticker`, `price`, `changeAmount`, `changePercent`, and `volume`.
+
+`GET /api/robby/v1/alphavantage/daily?symbol=IBM` is TIME_SERIES_DAILY compact (the last 100 sessions, oldest first). `outputsize=full` is not accepted.
+
+`GET /api/robby/v1/alphavantage/usage` does not call Alpha Vantage. It reports how many of the 25 requests were used today and how the cache looks.
+
+```bash
+curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/alphavantage/usage \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "source": "alpha_vantage",
+  "configured": true,
+  "day": "2026-12-16",
+  "limit": 25,
+  "used": 3,
+  "remaining": 22,
+  "requests_per_second": 1,
+  "cooldown_until": null,
+  "cache": { "entries": 6, "fresh": 4, "stale": 2 },
+  "ttls_seconds": { "quote": 900, "movers": 1800, "news": 3600, "daily": 14400, "overview": 86400, "earnings": 86400, "earnings_calendar": 86400 }
+}
+```
+
+The trading page reads the same cache through the owner's session, not this bearer token: `GET /api/trading/alphavantage/movers`, `/news`, `/quote`, `/overview`, and `/usage`.
+
 ## What the dashboard does
 
 These routes use Dallin's signed-in session, not the bearer token. A signed-out caller gets 401. Demo mode has no session and cannot place an order, including a production process started with `ALLOW_DEMO_BUILD`.
@@ -579,3 +658,4 @@ Approve is refused for individual, option, and crypto ideas. The button is not s
 4. Apply `supabase/migrations/20261213120000_alpaca_paper.sql` after the Robby migration. Deploy does not apply it. Pending `mcp` ideas stay advice. Repost them as `alpaca_paper` to trade them.
 5. Optional: `ROBBY_MODEL`, a `provider/model` id from `https://ai-gateway.vercel.sh/v1/models`. The default is `anthropic/claude-sonnet-5.5`.
 6. Apply `supabase/migrations/20261213143000_robby_auto_source.sql` after the Alpaca paper migration. Deploy does not apply it. Until it is applied, autonomous orders cannot be saved (`source` `auto`). `ROBBY_AUTONOMOUS_PAPER=off` disables those routes. Leave it unset or `on` to allow paper only.
+7. Apply `supabase/migrations/20261216060000_alpha_vantage_cache.sql`. Deploy does not apply it. In Vercel, set `ALPHA_VANTAGE_API_KEY` (server-only, never `NEXT_PUBLIC_`) and redeploy. The free tier allows 25 requests per day. The trading panel and `/api/robby/v1/alphavantage/*` stay dark until both the migration and the key are in place.
