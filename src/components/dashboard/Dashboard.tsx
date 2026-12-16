@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveDashboard";
 import type { MetricReading, Snapshot } from "@/lib/types";
 import { CardTile } from "./CardTile";
+import { CommandDeck } from "./CommandDeck";
 import { HeroDeck, TELEMETRY_ONLY } from "./HeroDeck";
 import { SectionRail } from "./SectionRail";
 import { Starfield } from "./Starfield";
@@ -81,6 +82,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
             />
           </div>
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
+            {section === null && <CommandDeck agents={agents} />}
             {section === null && <HeroDeck cards={state.cards} />}
             {section === "Trading" && (
               <div className="rh-theme space-y-4">
