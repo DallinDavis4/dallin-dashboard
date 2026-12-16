@@ -362,36 +362,9 @@ function VoiceInner({ state, onShowSection }: { state: Snapshot; onShowSection: 
     }
   }, [conv, clientTools]);
 
-  // Jarvis briefs Dallin himself: when a report is waiting and the dashboard is on screen, he starts
-  // talking. Browsers allow sound only after a touch on the page, so on a fresh open the first tap
-  // anywhere starts him; after that he starts on his own.
-  const [visible, setVisible] = useState(true);
-  const triedRef = useRef("");
-  useEffect(() => {
-    const onVis = () => setVisible(document.visibilityState === "visible");
-    onVis();
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
-  useEffect(() => {
-    if (!pending.length || status !== "disconnected" || starting || !visible) return;
-    const key = pending.map((u) => u.id).join();
-    if (triedRef.current === key) return;
-    const go = () => {
-      triedRef.current = key;
-      void start();
-    };
-    if (navigator.userActivation?.hasBeenActive) {
-      go();
-      return;
-    }
-    const onTouch = (e: PointerEvent) => {
-      if ((e.target as Element | null)?.closest?.("[data-voice-dock]")) return; // the mic button starts it itself
-      go();
-    };
-    window.addEventListener("pointerdown", onTouch, { once: true });
-    return () => window.removeEventListener("pointerdown", onTouch);
-  }, [pending, status, starting, visible, start]);
+  // Jarvis never starts on his own. Every open dashboard (phone, laptop) gets the same build updates live,
+  // so starting on an update opened the mic on every device at once. Waiting updates chime and show
+  // "tap to hear" here; he reads them out when Dallin taps the button on the device in his hand.
 
   // Drive the ring from live audio levels without re-rendering React.
   useEffect(() => {
