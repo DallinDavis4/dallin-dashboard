@@ -114,6 +114,42 @@ body::before {
   }
 }
 
+/* Command deck crew: each walker paces between --from and --to, turning round at each end, with a small step bob. */
+.deck-walker {
+  position: absolute;
+  bottom: 0;
+  left: var(--from);
+  animation: deck-patrol var(--pace, 24s) linear infinite;
+  animation-delay: var(--delay, 0s);
+  will-change: left, transform;
+}
+.deck-walker > img {
+  animation: deck-step 0.55s ease-in-out infinite alternate;
+}
+.deck-drone {
+  position: absolute;
+  animation: deck-hover 3.2s ease-in-out infinite alternate, deck-fly 34s ease-in-out infinite alternate;
+}
+@keyframes deck-patrol {
+  0% { left: var(--from); transform: scaleX(1); }
+  47% { left: var(--to); transform: scaleX(1); }
+  50% { left: var(--to); transform: scaleX(-1); }
+  97% { left: var(--from); transform: scaleX(-1); }
+  100% { left: var(--from); transform: scaleX(1); }
+}
+@keyframes deck-step {
+  from { transform: translateY(0) rotate(-0.6deg); }
+  to { transform: translateY(-4px) rotate(0.6deg); }
+}
+@keyframes deck-hover {
+  from { translate: 0 0; }
+  to { translate: 0 -10px; }
+}
+@keyframes deck-fly {
+  from { left: 70%; top: 22%; }
+  to { left: 18%; top: 30%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

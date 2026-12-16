@@ -11,6 +11,11 @@ export const SPACE = {
   radar: `${HOST}/v1797400281/uploads/55642/uf4m7nslbv4wnr2thivp.png`,
   rocket: `${HOST}/v1797400282/uploads/55642/zrxatg7lbe4il6hvyxox.png`,
   commandDeck: `${HOST}/v1797401397/uploads/55642/kx06qpfnzscwiky3szhw.jpg`,
+  /** Walking agent, drawn facing left. */
+  walkerA: `${HOST}/v1797401584/uploads/55642/cqqaju1v2hrtpfjuend0.png`,
+  /** Walking agent with a tablet, drawn facing right. */
+  walkerB: `${HOST}/v1797401584/uploads/55642/tcn04vvsenrwowq9ygss.png`,
+  drone: `${HOST}/v1797401584/uploads/55642/avfhzwykenapfmfy6zqh.png`,
 } as const;
 
 /** The 3D figure shown on a card, picked by its section. */

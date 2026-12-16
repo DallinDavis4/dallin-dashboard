@@ -25,7 +25,14 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
       />
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(2,3,10,0.55),transparent_35%,transparent_60%,rgba(2,3,10,0.6))]" />
 
-      <div className="relative flex h-full flex-col justify-between">
+      {/* Crew walking the deck. Each walker's path runs the way its picture faces first. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <Walker src={SPACE.walkerB} from="30%" to="70%" pace="26s" className="h-28 sm:h-36 xl:h-40" />
+        <Walker src={SPACE.walkerA} from="82%" to="44%" pace="21s" delay="-7s" className="h-26 sm:h-32 xl:h-36" />
+        <img src={SPACE.drone} alt="" className="deck-drone size-10 object-contain sm:size-14" />
+      </div>
+
+      <div className="pointer-events-none relative flex h-full flex-col justify-between [&>*]:pointer-events-auto">
         <div className="flex items-center justify-between gap-3 px-5 py-3">
           <span className="label !text-cyan">Command deck · crew at stations</span>
           <span className="font-mono text-[11px] text-ink-dim">
@@ -52,5 +59,30 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
         )}
       </div>
     </section>
+  );
+}
+
+function Walker({
+  src,
+  from,
+  to,
+  pace,
+  delay,
+  className,
+}: {
+  src: string;
+  from: string;
+  to: string;
+  pace: string;
+  delay?: string;
+  className: string;
+}) {
+  return (
+    <div
+      className="deck-walker"
+      style={{ "--from": from, "--to": to, "--pace": pace, "--delay": delay ?? "0s" } as React.CSSProperties}
+    >
+      <img src={src} alt="" className={cn("w-auto object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.6)]", className)} />
+    </div>
   );
 }
