@@ -90,7 +90,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
             {section === null && <HeroDeck cards={state.cards} />}
             {section === "Trading" && (
               <div className="space-y-4">
-                <MarketLeads />
+                {account !== "alpaca" && <MarketLeads />}
                 <div className="rh-theme space-y-4">
                 <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-full border border-edge bg-[#f4f6f8] p-0.5">
                   {(["robinhood", "alpaca"] as const).map((t) => (
@@ -114,10 +114,14 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                 </div>
                 <div role="tabpanel" hidden={account !== "alpaca"} className="space-y-4">
                   <PaperAccountSwitch value={paperSlot} onChange={setPaperSlot} />
-                  <RobbyPanel key={`paper-ideas-${paperSlot}`} lane="paper" slot={paperSlot} />
-                  <TradingPanel key={`paper-book-${paperSlot}`} slot={paperSlot} />
+                  <TradingPanel
+                    key={`paper-book-${paperSlot}`}
+                    slot={paperSlot}
+                    aside={<RobbyPanel key={`paper-ideas-${paperSlot}`} lane="paper" slot={paperSlot} />}
+                  />
                 </div>
                 </div>
+                {account === "alpaca" && <MarketLeads />}
               </div>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">

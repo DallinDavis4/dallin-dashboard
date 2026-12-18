@@ -416,8 +416,8 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
           That idea is no longer open. Review the list before approving.
         </p>
       )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]">
-        <div className="order-2 space-y-4 lg:order-1">
+      <div className={cn("grid gap-4", lane === "advice" && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]")}>
+        <div className={cn("space-y-4", lane === "advice" && "order-2 lg:order-1")}>
           {lane === "advice" &&
             (state == null ? (
               <div className="glass hud p-4">
@@ -466,7 +466,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
             )}
           </div>
         </div>
-        <div className={cn("glass hud order-1 p-4 lg:order-2", lane === "paper" && "lg:col-span-1")}>
+        <div className={cn("glass hud p-4", lane === "advice" && "order-1 lg:order-2")}>
           {lane === "advice" ? (
             <>
               <div className="label mb-3">Chat</div>
@@ -477,9 +477,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
               />
             </>
           ) : (
-            <p className="text-sm text-ink-dim">
-              Confirm a paper idea here. The Alpaca account, positions, and order ticket are below. Chat stays on the advice tab.
-            </p>
+            <p className="text-sm text-ink-dim">Confirm a paper idea here. Chat stays on the Robinhood tab.</p>
           )}
         </div>
       </div>
