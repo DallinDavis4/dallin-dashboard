@@ -1,3 +1,4 @@
+import { isPaperLedger } from "@/lib/alpaca-accounts";
 import { equityTicket } from "./equity-order";
 import { tradeTicket } from "./trade-ticket";
 import type { OrderEcho, OrderSnapshot, ResultBody, RobbyIdea } from "./types";
@@ -124,7 +125,7 @@ function moneyKey(n: number | null): number | null {
 export function approveIdea(idea: RobbyIdea, echo: OrderEcho, actor: string, now: Date): DecideResult {
   if (idea.status === "expired" || isPastExpiry(idea, now)) return { ok: false, error: "expired" };
   if (idea.status !== "pending") return { ok: false, error: "not_pending" };
-  if (idea.account !== "alpaca_paper" && idea.account !== "alpaca_paper_2k" && idea.account !== "alpaca_paper_1k") return { ok: false, error: "advice_only" };
+  if (!isPaperLedger(idea.account)) return { ok: false, error: "advice_only" };
   if (!canApprove(idea, now)) return { ok: false, error: "not_executable" };
   const current = orderEcho(idea);
   if (!current || !echoesMatch(current, echo)) return { ok: false, error: "order_mismatch" };

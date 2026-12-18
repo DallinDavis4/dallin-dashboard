@@ -1,3 +1,4 @@
+import { isPaperLedger } from "@/lib/alpaca-accounts";
 import type { OrderEcho, RobbyIdea } from "./types";
 
 /** The exact equity order a confirm tap would send. Dollars for market, shares for limit. */
@@ -20,7 +21,7 @@ function shares(amount: number, limit: number): number {
 
 /** Null when this idea must not be sent to Alpaca. */
 export function equityTicket(idea: Pick<RobbyIdea, "ticker" | "account" | "instrument" | "call" | "side" | "amount_usd" | "order_type" | "limit_price" | "options">): EquityTicket | null {
-  if ((idea.account !== "alpaca_paper" && idea.account !== "alpaca_paper_2k" && idea.account !== "alpaca_paper_1k") || idea.instrument !== "equity" || idea.options) return null;
+  if (!isPaperLedger(idea.account) || idea.instrument !== "equity" || idea.options) return null;
   if (idea.side == null || idea.amount_usd == null || idea.order_type == null) return null;
   if (idea.order_type !== "market" && idea.order_type !== "limit") return null;
   if (idea.call !== "buy" && idea.call !== "sell" && idea.call !== "trim") return null;
