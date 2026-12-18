@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 import {
   fetchTrading,
@@ -45,7 +45,7 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
 
 
 /** Live Alpaca account, positions, orders and an order ticket. Shown in the Alpaca tab. */
-export function TradingPanel({ slot = "100k" }: { slot?: AlpacaSlot }) {
+export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlot; aside?: ReactNode }) {
   const [data, setData] = useState<TradingState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -75,75 +75,88 @@ export function TradingPanel({ slot = "100k" }: { slot?: AlpacaSlot }) {
     };
   }, [load]);
 
-  if (!data) {
-    return (
-      <section className="glass hud p-4 text-sm text-ink-faint" aria-label="Trading">
-        {error ? <span className="text-red">{error}</span> : <span className="label animate-pulse">Linking to Alpaca…</span>}
-      </section>
-    );
-  }
+  const book = data?.connected ? data : null;
+  const openOrders = book ? book.orders.filter(isOpen) : [];
+  const recentOrders = book ? book.orders.filter((o) => !isOpen(o)) : [];
+  const held = book?.positions.find((p) => p.symbol === selected) ?? null;
 
-  if (!data.connected) {
-    return (
-      <section className="glass hud space-y-2 p-4" aria-label="Trading">
-        <div className="label">Alpaca · not connected</div>
-        <p className="text-sm text-ink-dim">{data.message ?? "This Alpaca paper account is not connected."}</p>
-      </section>
-    );
-  }
-
-  const { account, positions, orders, clock, mode } = data;
-  const openOrders = orders.filter(isOpen);
-  const recentOrders = orders.filter((o) => !isOpen(o));
-  const held = positions.find((p) => p.symbol === selected) ?? null;
   return (
     <section className="space-y-4" aria-label="Trading">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:items-start">
-        <div ref={topRef} className="min-w-0 scroll-mt-4 space-y-2">
-          {held ? (
-            <HoldingDetail
-              position={held}
-              equity={account.equity}
-              onBack={() => setSelected(null)}
-              slot={slot}
-              actions={held.side === "long" ? <SellButton symbol={held.symbol} qty={held.qty} slot={slot} /> : undefined}
-            />
-          ) : (
-            <PortfolioHero
-              account={account}
-              positions={positions}
-              mode={mode}
-              marketOpen={clock.is_open}
-              loading={loading}
-              slot={slot}
-              onRefresh={() => void load()}
-            />
+      {/* Below xl the blocks stack: chart and positions, then Paper Ideas, then the rest.
+          From xl up they form two columns: the book on the left, Paper Ideas on the right. */}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-start">
+        <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+          <div
+            className={cn(
+              "order-1 grid min-w-0 items-start gap-4 xl:order-none",
+              // Side-by-side only once the chart still has room for the account value and range tabs.
+              book && "min-[1400px]:grid-cols-[minmax(420px,1fr)_minmax(240px,300px)]",
+            )}
+          >
+            <div ref={topRef} className="min-w-0 scroll-mt-4 space-y-2">
+              {!data ? (
+                <div className="glass hud p-4 text-sm text-ink-faint">
+                  {error ? <span className="text-red">{error}</span> : <span className="label animate-pulse">Linking to Alpaca…</span>}
+                </div>
+              ) : !book ? (
+                <div className="glass hud space-y-2 p-4">
+                  <div className="label">Alpaca · not connected</div>
+                  <p className="text-sm text-ink-dim">{data.message ?? "This Alpaca paper account is not connected."}</p>
+                </div>
+              ) : held ? (
+                <HoldingDetail
+                  position={held}
+                  equity={book.account.equity}
+                  onBack={() => setSelected(null)}
+                  slot={slot}
+                  actions={held.side === "long" ? <SellButton symbol={held.symbol} qty={held.qty} slot={slot} /> : undefined}
+                />
+              ) : (
+                <PortfolioHero
+                  account={book.account}
+                  positions={book.positions}
+                  mode={book.mode}
+                  marketOpen={book.clock.is_open}
+                  loading={loading}
+                  slot={slot}
+                  onRefresh={() => void load()}
+                />
+              )}
+              {book?.account.trading_blocked && <p className="text-sm text-red">Alpaca has blocked trading on this account.</p>}
+              {book && error && <p className="text-sm text-red">{error}</p>}
+            </div>
+
+            {book && (
+              <HoldingsList
+                positions={book.positions}
+                selected={held?.symbol ?? null}
+                onSelect={(symbol) => {
+                  setSelected(symbol);
+                  topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              />
+            )}
+          </div>
+
+          {book && (
+            <div className="order-3 min-w-0 space-y-4 xl:order-none">
+              <OrderTicket maxUsd={book.max_order_usd} slot={slot} />
+              <StrategyList positions={book.positions} />
+              <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={book.mode} slot={slot} />
+              <OrderList title="Recent orders" empty="No orders yet." orders={recentOrders.slice(0, 15)} mode={book.mode} slot={slot} />
+              <MarketChart slot={slot} />
+            </div>
           )}
-          {account.trading_blocked && <p className="text-sm text-red">Alpaca has blocked trading on this account.</p>}
-          {error && <p className="text-sm text-red">{error}</p>}
         </div>
 
-        <aside className="space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <HoldingsList
-            positions={positions}
-            selected={held?.symbol ?? null}
-            onSelect={(symbol) => {
-              setSelected(symbol);
-              topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-            }}
-          />
-          <OrderTicket maxUsd={data.max_order_usd} slot={slot} />
-        </aside>
-
-        <div className="min-w-0 space-y-4">
-          <StrategyList positions={positions} />
-          <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={mode} slot={slot} />
-          <OrderList title="Recent orders" empty="No orders yet." orders={recentOrders.slice(0, 15)} mode={mode} slot={slot} />
-          <MarketChart slot={slot} />
-        </div>
+        {aside ? (
+          <aside aria-label="Paper ideas" className="order-2 min-w-0 xl:order-none">
+            {aside}
+          </aside>
+        ) : null}
       </div>
 
-      <NewsFeed slot={slot} />
+      {book && <NewsFeed slot={slot} />}
     </section>
   );
 }
