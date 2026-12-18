@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 import {
   fetchTrading,
   isOpen,
@@ -43,8 +44,8 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
 }
 
 
-/** Live Alpaca account, positions, orders and an order ticket. Shown in the Trading section. */
-export function TradingPanel() {
+/** Live Alpaca account, positions, orders and an order ticket. Shown in the Alpaca tab. */
+export function TradingPanel({ slot = "100k" }: { slot?: AlpacaSlot }) {
   const [data, setData] = useState<TradingState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,14 +55,14 @@ export function TradingPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await fetchTrading());
+      setData(await fetchTrading(slot));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slot]);
 
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
@@ -86,10 +87,7 @@ export function TradingPanel() {
     return (
       <section className="glass hud space-y-2 p-4" aria-label="Trading">
         <div className="label">Alpaca · not connected</div>
-        <p className="text-sm text-ink-dim">
-          Add <code className="font-mono text-ink">ALPACA_API_KEY_ID</code> and <code className="font-mono text-ink">ALPACA_API_SECRET_KEY</code>{" "}
-          (paper keys) in Vercel, then redeploy.
-        </p>
+        <p className="text-sm text-ink-dim">{data.message ?? "This Alpaca paper account is not connected."}</p>
       </section>
     );
   }
@@ -107,7 +105,8 @@ export function TradingPanel() {
               position={held}
               equity={account.equity}
               onBack={() => setSelected(null)}
-              actions={held.side === "long" ? <SellButton symbol={held.symbol} qty={held.qty} /> : undefined}
+              slot={slot}
+              actions={held.side === "long" ? <SellButton symbol={held.symbol} qty={held.qty} slot={slot} /> : undefined}
             />
           ) : (
             <PortfolioHero
@@ -116,6 +115,7 @@ export function TradingPanel() {
               mode={mode}
               marketOpen={clock.is_open}
               loading={loading}
+              slot={slot}
               onRefresh={() => void load()}
             />
           )}
@@ -132,18 +132,18 @@ export function TradingPanel() {
               topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
           />
-          <OrderTicket maxUsd={data.max_order_usd} />
+          <OrderTicket maxUsd={data.max_order_usd} slot={slot} />
         </aside>
 
         <div className="min-w-0 space-y-4">
           <StrategyList positions={positions} />
-          <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={mode} />
-          <OrderList title="Recent orders" empty="No orders yet." orders={recentOrders.slice(0, 15)} mode={mode} />
-          <MarketChart />
+          <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={mode} slot={slot} />
+          <OrderList title="Recent orders" empty="No orders yet." orders={recentOrders.slice(0, 15)} mode={mode} slot={slot} />
+          <MarketChart slot={slot} />
         </div>
       </div>
 
-      <NewsFeed />
+      <NewsFeed slot={slot} />
     </section>
   );
 }
@@ -189,7 +189,7 @@ function StrategyList({ positions }: { positions: { symbol: string; qty: number;
   );
 }
 
-function OrderList({ title, empty, orders, mode }: { title: string; empty: string; orders: OrderRow[]; mode: "paper" | "live" }) {
+function OrderList({ title, empty, orders, mode, slot }: { title: string; empty: string; orders: OrderRow[]; mode: "paper" | "live"; slot: AlpacaSlot }) {
   return (
     <div className="glass hud p-4">
       <div className="label mb-2">{title}</div>
@@ -219,7 +219,7 @@ function OrderList({ title, empty, orders, mode }: { title: string; empty: strin
                 {isOpen(o) && (
                   <button
                     type="button"
-                    onClick={() => stage({ kind: "cancel", order: o, mode })}
+                    onClick={() => stage({ kind: "cancel", order: o, mode, slot })}
                     className="text-ink-faint hover:text-red"
                     aria-label={`Cancel ${o.side} order for ${o.symbol}`}
                   >
@@ -236,7 +236,7 @@ function OrderList({ title, empty, orders, mode }: { title: string; empty: strin
 }
 
 /** Stages a market sell of the whole position; still needs the Confirm tap. */
-function SellButton({ symbol, qty }: { symbol: string; qty: number }) {
+function SellButton({ symbol, qty, slot }: { symbol: string; qty: number; slot: AlpacaSlot }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -245,7 +245,7 @@ function SellButton({ symbol, qty }: { symbol: string; qty: number }) {
       onClick={async () => {
         setBusy(true);
         try {
-          stage({ kind: "order", preview: await previewOrder({ symbol, side: "sell", qty, type: "market" }) });
+          stage({ kind: "order", preview: await previewOrder({ symbol, side: "sell", qty, type: "market" }, slot), slot });
         } catch {
           /* the ticket shows errors; a failed preview here just does nothing */
         } finally {
@@ -260,7 +260,7 @@ function SellButton({ symbol, qty }: { symbol: string; qty: number }) {
   );
 }
 
-function OrderTicket({ maxUsd }: { maxUsd: number }) {
+function OrderTicket({ maxUsd, slot }: { maxUsd: number; slot: AlpacaSlot }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [unit, setUnit] = useState<"shares" | "dollars">("shares");
   const [type, setType] = useState<"market" | "limit">("market");
@@ -281,7 +281,7 @@ function OrderTicket({ maxUsd }: { maxUsd: number }) {
     };
     setBusy(true);
     try {
-      stage({ kind: "order", preview: await previewOrder(order) });
+      stage({ kind: "order", preview: await previewOrder(order, slot), slot });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

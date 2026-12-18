@@ -2,6 +2,7 @@
 
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import { cn } from "@/lib/utils";
 
 type NewsItem = {
@@ -24,7 +25,7 @@ function ago(iso: string): string {
 }
 
 /** Live stock news: Dallin's holdings and the wider market, each with a short summary. */
-export function NewsFeed() {
+export function NewsFeed({ slot = "100k" }: { slot?: AlpacaSlot }) {
   const [news, setNews] = useState<NewsItem[] | null>(null);
   const [filter, setFilter] = useState<"all" | "mine">("all");
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +34,7 @@ export function NewsFeed() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/trading/news", { cache: "no-store" });
+      const res = await fetch(withAccountQuery("/api/trading/news", slot), { cache: "no-store" });
       const json = (await res.json().catch(() => ({}))) as { news?: NewsItem[]; error?: string };
       if (!res.ok) throw new Error(json.error ?? `News failed (${res.status})`);
       setNews(json.news ?? []);
@@ -43,7 +44,7 @@ export function NewsFeed() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slot]);
 
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);

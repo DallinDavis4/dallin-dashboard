@@ -3,6 +3,7 @@
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import { cn } from "@/lib/utils";
 
 type Bar = { t: string; c: number };
@@ -10,7 +11,7 @@ type Bar = { t: string; c: number };
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** Live five minute price graph for one ticker (SPY by default), refreshed every fifteen seconds. */
-export function MarketChart() {
+export function MarketChart({ slot = "100k" }: { slot?: AlpacaSlot }) {
   const [symbol, setSymbol] = useState("SPY");
   const [draft, setDraft] = useState("SPY");
   const [bars, setBars] = useState<Bar[] | null>(null);
@@ -21,7 +22,7 @@ export function MarketChart() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/trading/bars?symbol=${encodeURIComponent(symbol)}`, { cache: "no-store" });
+      const res = await fetch(withAccountQuery(`/api/trading/bars?symbol=${encodeURIComponent(symbol)}`, slot), { cache: "no-store" });
       const json = (await res.json().catch(() => ({}))) as { bars?: Bar[]; connected?: boolean; error?: string };
       if (!res.ok) throw new Error(json.error ?? `Prices failed (${res.status})`);
       setBars(json.bars ?? []);
@@ -32,7 +33,7 @@ export function MarketChart() {
     } finally {
       setLoading(false);
     }
-  }, [symbol]);
+  }, [symbol, slot]);
 
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);

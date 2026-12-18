@@ -1,7 +1,13 @@
 import { connection, NextResponse } from "next/server";
-import { cancelOrder, optionOrderInput, orderInput, placeOptionOrder, placeOrder, tradingMode } from "@/lib/alpaca";
+import { resolveAlpacaSlot } from "@/lib/alpaca-accounts";
+import { cancelOrder, optionOrderInput, orderInput, placeOptionOrder, placeOrder, tradingMode, withAlpacaSlot } from "@/lib/alpaca";
 import { getStore } from "@/lib/store";
 import { failure, guard, readJson } from "@/lib/trading-route";
+
+function slotOf(req: Request, raw: unknown) {
+  const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { account?: unknown }).account : undefined;
+  return resolveAlpacaSlot(new URL(req.url).searchParams.get("account"), body);
+}
 
 /**
  * Sends an order. Only the Confirm button on the dashboard calls this: Jarvis can prepare an
@@ -13,6 +19,9 @@ export async function POST(req: Request) {
   if (denied) return denied;
   try {
     const raw = await readJson(req);
+    const picked = slotOf(req, raw);
+    if (!picked.ok) return NextResponse.json({ error: picked.error }, { status: 400 });
+    return await withAlpacaSlot(picked.slot, async () => {
     if ((raw as { asset?: unknown } | null)?.asset === "option") {
       const opt = optionOrderInput.safeParse(raw);
       if (!opt.success) return NextResponse.json({ error: opt.error.issues.map((i) => i.message).join("; ") }, { status: 400 });
@@ -49,6 +58,7 @@ export async function POST(req: Request) {
       )
       .catch((e) => console.error("[trading/activity]", e));
     return NextResponse.json({ ok: true, order });
+    });
   } catch (e) {
     return failure(e, "order");
   }
@@ -60,8 +70,11 @@ export async function DELETE(req: Request) {
   const denied = await guard(req, true);
   if (denied) return denied;
   try {
-    const { id } = (await readJson(req)) as { id?: unknown };
-    await cancelOrder(String(id ?? ""));
+    const raw = await readJson(req);
+    const picked = slotOf(req, raw);
+    if (!picked.ok) return NextResponse.json({ error: picked.error }, { status: 400 });
+    const { id } = raw as { id?: unknown };
+    await withAlpacaSlot(picked.slot, () => cancelOrder(String(id ?? "")));
     return NextResponse.json({ ok: true });
   } catch (e) {
     return failure(e, "cancel");

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { etDateString, tradingDayClose } from "./expiry";
 import { classifyInstrument } from "./instrument";
 import { occMatches } from "./occ";
-import type { IdeaDraft, OptionsStructure } from "./types";
+import { isPaperLedger } from "@/lib/alpaca-accounts";
+import { ROBBY_ACCOUNTS, type IdeaDraft, type OptionsStructure } from "./types";
 
 const ticker = z
   .string()
@@ -32,7 +33,7 @@ export const ideaBodySchema = z
       .optional()
       .describe("Idempotency key. Repeating it updates the pending idea instead of creating another."),
     ticker,
-    account: z.enum(["mcp", "individual", "alpaca_paper"]).describe("alpaca_paper can be confirmed into an Alpaca order. mcp and individual are advice only."),
+    account: z.enum(ROBBY_ACCOUNTS).describe("alpaca_paper ($100k), alpaca_paper_2k, and alpaca_paper_1k can be confirmed into that Alpaca paper account. mcp and individual are advice only."),
     instrument: z
       .enum(["equity", "option", "crypto"])
       .optional()
@@ -70,7 +71,7 @@ export const ideaBodySchema = z
 export const orderEchoSchema = z
   .object({
     ticker,
-    account: z.enum(["mcp", "individual", "alpaca_paper"]),
+    account: z.enum(ROBBY_ACCOUNTS),
     call: z.enum(["buy", "sell", "trim", "wait", "skip"]),
     side: z.enum(["buy", "sell", "trim"]),
     amount_usd: z.number().finite().positive().max(10_000_000),
@@ -101,7 +102,7 @@ const holdingSchema = z
 
 const accountSnapshotSchema = z
   .object({
-    account: z.enum(["mcp", "individual", "alpaca_paper"]),
+    account: z.enum(ROBBY_ACCOUNTS),
     equity_usd: z.number().finite().nonnegative().max(1_000_000_000),
     cash_usd: z.number().finite().nonnegative().max(1_000_000_000),
     peak_equity_usd: z.number().finite().positive().max(1_000_000_000).nullable().optional(),
@@ -112,7 +113,7 @@ const accountSnapshotSchema = z
 export const snapshotBodySchema = z
   .object({
     as_of: z.iso.datetime({ offset: true }).optional(),
-    accounts: z.array(accountSnapshotSchema).min(1).max(3),
+    accounts: z.array(accountSnapshotSchema).min(1).max(5),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -209,7 +210,7 @@ function ideaSchema(now: Date) {
 
     const instrument = classifyInstrument(value.ticker, value.options, value.instrument);
     const actionable = value.call === "buy" || value.call === "sell" || value.call === "trim";
-    if (value.account === "alpaca_paper" && instrument === "option" && actionable) {
+    if (isPaperLedger(value.account) && instrument === "option" && actionable) {
       if (!value.occ_symbol) ctx.addIssue({ code: "custom", path: ["occ_symbol"], message: "an Alpaca paper option needs an OCC symbol" });
       if (!value.options || !value.occ_symbol || !occMatches({
         symbol: value.occ_symbol,
@@ -232,7 +233,7 @@ function ideaSchema(now: Date) {
         }
       }
     }
-    if (value.account === "alpaca_paper" && instrument === "crypto" && actionable) {
+    if (isPaperLedger(value.account) && instrument === "crypto" && actionable) {
       if (!/^[A-Z]{2,10}\/USD$/.test(value.ticker)) {
         ctx.addIssue({ code: "custom", path: ["ticker"], message: "use a pair like BTC/USD" });
       }

@@ -1,5 +1,6 @@
 import "server-only";
-import { AlpacaError, getPositions, longPosition, markPrice } from "@/lib/alpaca";
+import { alpacaEnvNames, isPaperLedger, paperCapForSlot, robbyAccountForSlot } from "@/lib/alpaca-accounts";
+import { AlpacaError, currentAlpacaSlot, getPositions, longPosition, markPrice } from "@/lib/alpaca";
 import { paperOrderCapUsd } from "@/lib/order-cap";
 import {
   AUTO_LABEL,
@@ -29,7 +30,9 @@ export interface AutonomousResult {
 }
 
 function paperCap(): number {
-  return paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD);
+  const slot = currentAlpacaSlot();
+  const names = alpacaEnvNames(slot);
+  return paperCapForSlot(slot, process.env[names.paperCap], paperOrderCapUsd);
 }
 
 function errorCode(error: unknown): string {
@@ -60,7 +63,7 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
     client_key: key,
     source: "auto",
     ticker: plan.underlying,
-    account: "alpaca_paper",
+    account: robbyAccountForSlot(currentAlpacaSlot()),
     call: plan.side,
     side: plan.side,
     amount_usd: plan.estimated_usd,
@@ -99,7 +102,7 @@ function shell(plan: PaperOrderPlan, key: string, thesis: string | undefined, no
 }
 
 function planFromStored(idea: RobbyIdea): PaperOrderPlan | null {
-  if (idea.account !== "alpaca_paper" || (idea.side !== "buy" && idea.side !== "sell") || idea.order_type == null || idea.amount_usd == null) return null;
+  if (!isPaperLedger(idea.account) || (idea.side !== "buy" && idea.side !== "sell") || idea.order_type == null || idea.amount_usd == null) return null;
   if (idea.liquidate && (idea.side === "buy" || idea.side === "sell")) {
     return {
       instrument: idea.instrument === "crypto" ? "crypto" : idea.instrument === "option" ? "option" : "equity",
@@ -231,8 +234,15 @@ async function lockNew(key: string, built: RobbyIdea): Promise<{ idea: RobbyIdea
   }
 }
 
+function sameBook(account: RobbyIdea["account"]): void {
+  if (!isPaperLedger(account)) throw new RobbyError("This idempotency key belongs to an advice idea. MCP and Individual are never sent.", 403);
+  if (account !== robbyAccountForSlot(currentAlpacaSlot())) {
+    throw new RobbyError("This idempotency key belongs to a different Alpaca paper account.", 409);
+  }
+}
+
 async function sendLocked(locked: { idea: RobbyIdea; replay: boolean }, plan: PaperOrderPlan, key: string): Promise<AutonomousResult> {
-  if (locked.idea.account !== "alpaca_paper") throw new RobbyError("This idempotency key belongs to an advice idea. MCP and Individual are never sent.", 403);
+  sameBook(locked.idea.account);
   if (done(locked.idea)) {
     return { idea: locked.idea, order: locked.idea.alpaca_order_id ? { id: locked.idea.alpaca_order_id, status: locked.idea.alpaca_status ?? locked.idea.status, symbol: plan.symbol, side: plan.side } : null, replay: true };
   }
@@ -324,7 +334,10 @@ async function executeIdea(id: string, key: string): Promise<AutonomousResult> {
   const store = getRobbyStore();
   const idea = await store.getIdea(id);
   if (!idea) throw new RobbyError("Idea not found", 404);
-  if (idea.account !== "alpaca_paper") throw new RobbyError("This idea is advice only. MCP and Individual are never sent.", 403);
+  if (!isPaperLedger(idea.account)) throw new RobbyError("This idea is advice only. MCP and Individual are never sent.", 403);
+  if (idea.account !== robbyAccountForSlot(currentAlpacaSlot())) {
+    throw new RobbyError("This idea belongs to a different Alpaca paper account.", 409);
+  }
   if (done(idea)) {
     return { idea, order: idea.alpaca_order_id ? { id: idea.alpaca_order_id, status: idea.alpaca_status ?? idea.status, symbol: idea.occ_symbol ?? idea.ticker, side: idea.side ?? "buy" } : null, replay: true };
   }

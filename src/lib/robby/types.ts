@@ -1,5 +1,10 @@
-/** mcp and individual are advice labels. The dashboard never sends them to a broker. alpaca_paper is the Alpaca account. */
-export type RobbyAccount = "mcp" | "individual" | "alpaca_paper";
+/**
+ * mcp and individual are advice labels. The dashboard never sends them to a broker.
+ * alpaca_paper is the original $100k Alpaca paper book. alpaca_paper_2k and alpaca_paper_1k
+ * are the smaller paper books. Each one has its own ideas.
+ */
+export const ROBBY_ACCOUNTS = ["mcp", "individual", "alpaca_paper", "alpaca_paper_2k", "alpaca_paper_1k"] as const;
+export type RobbyAccount = (typeof ROBBY_ACCOUNTS)[number];
 
 export type RobbyCall = "buy" | "sell" | "trim" | "wait" | "skip";
 export type RobbySide = "buy" | "sell" | "trim";

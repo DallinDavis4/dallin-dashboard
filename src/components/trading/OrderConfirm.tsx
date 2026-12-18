@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { SLOT_LABEL } from "@/lib/alpaca-accounts";
 import { announce, describe, onStage, sendCancel, sendOption, sendOrder, type Staged, usd } from "@/lib/trading-client";
 
 /**
@@ -33,14 +34,15 @@ export function OrderConfirm() {
     setBusy(true);
     setError(null);
     try {
+      const slot = staged.slot ?? "100k";
       if (staged.kind === "order") {
-        const o = await sendOrder(staged.preview);
-        close(`Dallin confirmed. Order sent to Alpaca: ${describe(staged.preview)}. Status: ${o.status}.`);
+        const o = await sendOrder(staged.preview, slot);
+        close(`Dallin confirmed. Order sent to Alpaca ${SLOT_LABEL[slot]}: ${describe(staged.preview)}. Status: ${o.status}.`);
       } else if (staged.kind === "option") {
-        const o = await sendOption(staged.preview);
-        close(`Dallin confirmed. Option order sent to Alpaca: ${staged.label}. Status: ${o.status}.`);
+        const o = await sendOption(staged.preview, slot);
+        close(`Dallin confirmed. Option order sent to Alpaca ${SLOT_LABEL[slot]}: ${staged.label}. Status: ${o.status}.`);
       } else {
-        await sendCancel(staged.order.id);
+        await sendCancel(staged.order.id, slot);
         close(`Dallin confirmed. Cancel sent for the ${staged.order.side} order on ${staged.order.symbol}.`);
       }
     } catch (e) {
@@ -78,7 +80,7 @@ export function OrderConfirm() {
               <span
                 className={`rounded-sm border px-1.5 py-0.5 font-display text-[9px] tracking-[0.2em] ${live ? "border-red/60 text-red" : "border-amber/50 text-amber"}`}
               >
-                {live ? "LIVE · REAL MONEY" : "PAPER"}
+                {live ? "LIVE · REAL MONEY" : `PAPER · ${SLOT_LABEL[staged.slot ?? "100k"]}`}
               </span>
             </div>
             {staged.kind === "order" ? (

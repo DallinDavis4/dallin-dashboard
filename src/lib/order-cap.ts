@@ -4,9 +4,9 @@ export function liveOrderCapUsd(raw: string | undefined): number {
   return Number.isFinite(n) && n > 0 ? n : 1000;
 }
 
-export function paperOrderCapUsd(raw: string | undefined): number {
+export function paperOrderCapUsd(raw: string | undefined, fallback = 5000): number {
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : 5000;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 export function orderCapUsd(mode: "paper" | "live", env: { live?: string; paper?: string } = {}): number {

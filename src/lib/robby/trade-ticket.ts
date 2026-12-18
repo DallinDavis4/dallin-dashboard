@@ -19,7 +19,7 @@ export interface TradeTicket {
 
 /** The exact order a confirm tap would send. Null for advice accounts and for incomplete ideas. */
 export function tradeTicket(idea: RobbyIdea): TradeTicket | null {
-  if (idea.account !== "alpaca_paper") return null;
+  if (idea.account !== "alpaca_paper" && idea.account !== "alpaca_paper_2k" && idea.account !== "alpaca_paper_1k") return null;
   const option = optionTicket(idea);
   if (option) {
     return {

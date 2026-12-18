@@ -1,5 +1,6 @@
 import "server-only";
-import { hasAlpaca, tradingMode, effectiveOrderCapUsd } from "@/lib/alpaca";
+import { slotForRobbyAccount } from "@/lib/alpaca-accounts";
+import { hasAlpaca, tradingMode, effectiveOrderCapUsd, withAlpacaSlot } from "@/lib/alpaca";
 import { paperOrderCapUsd } from "@/lib/order-cap";
 import { allowedEmail, hasSupabase } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -170,9 +171,13 @@ export async function approveOwned(id: string, echo: OrderEcho, actor: string, e
   const next = applyDecision(approveIdea(idea, echo, actor, now));
   const ticket = tradeTicket(next);
   if (!ticket) throw new RobbyError("This idea is advice only", 403);
-  await assertCanSend(ticket, email);
-  const saved = await transitionDecision(id, next, idea.status);
-  return placeConfirmedEquity(saved, email);
+  const slot = slotForRobbyAccount(next.account);
+  if (!slot) throw new RobbyError("This idea is advice only", 403);
+  return withAlpacaSlot(slot, async () => {
+    await assertCanSend(ticket, email);
+    const saved = await transitionDecision(id, next, idea.status);
+    return placeConfirmedEquity(saved, email);
+  });
 }
 
 export async function rejectOwned(id: string, actor: string): Promise<RobbyIdea> {
