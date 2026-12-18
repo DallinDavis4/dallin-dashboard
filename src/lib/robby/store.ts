@@ -5,7 +5,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { readSpreadOrder } from "./defined-risk";
 import { columnOrderType, readEquityOrder } from "./equity-stop";
 import { optionsSchema } from "./schema";
-import type { ChatLine, OptionsStructure, OrderSnapshot, PortfolioSnapshot, RobbyIdea, RobbyStatus } from "./types";
+import { ROBBY_ACCOUNTS, type ChatLine, type OptionsStructure, type OrderSnapshot, type PortfolioSnapshot, type RobbyAccount, type RobbyIdea, type RobbyStatus } from "./types";
 
 export interface RobbyStore {
   sweepExpired(now: Date): Promise<void>;
@@ -93,7 +93,7 @@ const memoryStore: RobbyStore = {
   },
   async latestSnapshot() {
     const all = memory().snapshots;
-    return all.length ? structuredClone(all[all.length - 1]) : null;
+    return all.length ? visibleSnapshot(structuredClone(all[all.length - 1])) : null;
   },
   async insertSnapshot(snapshot) {
     memory().snapshots.push(structuredClone(snapshot));
@@ -111,6 +111,18 @@ const memoryStore: RobbyStore = {
     state.messages.set(userKey, rows.slice(-200));
   },
 };
+
+function knownAccount(raw: unknown): RobbyAccount | null {
+  return typeof raw === "string" && (ROBBY_ACCOUNTS as readonly string[]).includes(raw) ? (raw as RobbyAccount) : null;
+}
+
+/** Drop ledger values the app no longer offers, so they do not land on the advice tab. */
+function visibleSnapshot(snapshot: PortfolioSnapshot): PortfolioSnapshot {
+  return {
+    ...snapshot,
+    accounts: snapshot.accounts.filter((account) => knownAccount(account.account) != null),
+  };
+}
 
 function num(value: unknown): number | null {
   if (value == null) return null;
@@ -142,7 +154,9 @@ function storedLimit(idea: RobbyIdea): number | null {
   return signed;
 }
 
-function fromRow(row: Record<string, unknown>): RobbyIdea {
+function fromRow(row: Record<string, unknown>): RobbyIdea | null {
+  const account = knownAccount(row.account);
+  if (!account) return null;
   const equity = readEquityOrder(row.options);
   const closing = !equity && isCloseMarker(row.options);
   const spread = equity || closing ? null : readSpreadOrder(row.options);
@@ -152,10 +166,7 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     client_key: row.client_key == null ? null : String(row.client_key),
     source: row.source === "chat" || row.source === "auto" ? row.source : "robby",
     ticker: String(row.ticker),
-    account:
-      row.account === "individual" || row.account === "alpaca_paper" || row.account === "alpaca_paper_2k" || row.account === "alpaca_paper_1k"
-        ? row.account
-        : "mcp",
+    account,
     call: row.call as RobbyIdea["call"],
     side: (row.side as RobbyIdea["side"]) ?? null,
     amount_usd: num(row.amount_usd),
@@ -250,7 +261,10 @@ const supabaseStore: RobbyStore = {
   async listIdeas(limit) {
     const { data, error } = await db().from("robby_ideas").select("*").order("created_at", { ascending: false }).limit(limit);
     if (error) fail("list ideas", error);
-    return (data as Record<string, unknown>[]).map(fromRow);
+    return (data as Record<string, unknown>[]).flatMap((row) => {
+      const idea = fromRow(row);
+      return idea ? [idea] : [];
+    });
   },
   async getIdea(id) {
     const { data, error } = await db().from("robby_ideas").select("*").eq("id", id).maybeSingle();
@@ -270,7 +284,9 @@ const supabaseStore: RobbyStore = {
   async insertIdea(idea) {
     const { data, error } = await db().from("robby_ideas").insert(toRow(idea) as never).select("*").single();
     if (error) fail("insert idea", error);
-    return fromRow(data as Record<string, unknown>);
+    const saved = fromRow(data as Record<string, unknown>);
+    if (!saved) fail("insert idea", { message: "saved row has an unknown account" });
+    return saved;
   },
   async transition(from, next) {
     const { data, error } = await db()
@@ -288,12 +304,12 @@ const supabaseStore: RobbyStore = {
     if (error) fail("read snapshot", error);
     if (!data) return null;
     const row = data as Record<string, unknown>;
-    return {
+    return visibleSnapshot({
       id: String(row.id),
       as_of: String(row.as_of),
       accounts: row.accounts as PortfolioSnapshot["accounts"],
       created_at: String(row.created_at),
-    };
+    });
   },
   async insertSnapshot(snapshot) {
     const { data, error } = await db()

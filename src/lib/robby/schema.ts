@@ -33,7 +33,7 @@ export const ideaBodySchema = z
       .optional()
       .describe("Idempotency key. Repeating it updates the pending idea instead of creating another."),
     ticker,
-    account: z.enum(ROBBY_ACCOUNTS).describe("alpaca_paper ($100k), alpaca_paper_2k, and alpaca_paper_1k can be confirmed into that Alpaca paper account. mcp and individual are advice only."),
+    account: z.enum(ROBBY_ACCOUNTS).describe("alpaca_paper ($100k) and alpaca_paper_1k can be confirmed into that Alpaca paper account. mcp and individual are advice only."),
     instrument: z
       .enum(["equity", "option", "crypto"])
       .optional()

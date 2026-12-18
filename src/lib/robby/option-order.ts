@@ -1,3 +1,4 @@
+import { isPaperLedger } from "@/lib/alpaca-accounts";
 import { occMatches, parseOcc } from "./occ";
 import type { RobbyIdea } from "./types";
 
@@ -27,7 +28,7 @@ export function optionTicket(
   idea: Pick<RobbyIdea, "ticker" | "account" | "instrument" | "call" | "side" | "options" | "occ_symbol" | "contracts" | "limit_price" | "order_type">,
 ): OptionTicket | null {
   const o = idea.options;
-  if ((idea.account !== "alpaca_paper" && idea.account !== "alpaca_paper_2k" && idea.account !== "alpaca_paper_1k") || idea.instrument !== "option" || !o) return null;
+  if (!isPaperLedger(idea.account) || idea.instrument !== "option" || !o) return null;
   if (o.structure !== "long_call" && o.structure !== "long_put") return null;
   if (o.legs && o.legs.length > 0) return null;
   if (idea.call !== "buy" && idea.call !== "sell" && idea.call !== "trim") return null;
