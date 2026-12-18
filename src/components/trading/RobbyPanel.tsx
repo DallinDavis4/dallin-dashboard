@@ -2,7 +2,8 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useId, useState } from "react";
-import { accountLabel, accountTradable } from "@/lib/robby/accounts";
+import { robbyAccountForSlot, SLOT_LABEL, type AlpacaSlot } from "@/lib/alpaca-accounts";
+import { accountLabel, accountTradable, isAlpacaPaperAccount } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
 import { strategyLabel } from "@/lib/robby/defined-risk";
@@ -45,6 +46,7 @@ function SnapshotCard({ snapshot }: { snapshot: PortfolioSnapshot | null }) {
       </div>
     );
   }
+  const advice = snapshot.accounts.filter((account) => !isAlpacaPaperAccount(account.account));
   return (
     <div className="glass hud space-y-4 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -53,11 +55,15 @@ function SnapshotCard({ snapshot }: { snapshot: PortfolioSnapshot | null }) {
           {new Date(snapshot.as_of).toLocaleString()}
         </time>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        {snapshot.accounts.map((account) => (
-          <AccountBlock key={account.account} account={account} />
-        ))}
-      </div>
+      {advice.length === 0 ? (
+        <p className="text-sm text-ink-faint">No MCP or Individual accounts in this snapshot.</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {advice.map((account) => (
+            <AccountBlock key={account.account} account={account} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -126,7 +132,7 @@ function IdeaCard({
   onReject: (idea: RobbyIdea) => void;
 }) {
   const rejectable = idea.status === "pending" && !isPastExpiry(idea, now);
-  const advice = idea.account !== "alpaca_paper";
+  const advice = !isAlpacaPaperAccount(idea.account);
   const approvable = canApprove(idea, now);
   const orderLabel = idea.call === "buy" ? "BUY" : "SELL";
   const ticket = tradeTicket(idea);
@@ -137,7 +143,7 @@ function IdeaCard({
           {idea.status}
         </span>
         <span className="font-mono text-[11px] text-ink-dim">{accountLabel(idea.account)}</span>
-        {idea.account === "alpaca_paper" && (
+        {isAlpacaPaperAccount(idea.account) && (
           <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
         )}
         {idea.source === "auto" && (
@@ -306,7 +312,7 @@ function ConfirmDialog({
   );
 }
 
-export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
+export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; slot?: AlpacaSlot }) {
   const [state, setState] = useState<RobbyState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -384,7 +390,8 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
     }
   };
 
-  const ideas = (state?.ideas ?? []).filter((idea) => (lane === "paper" ? idea.account === "alpaca_paper" : idea.account !== "alpaca_paper"));
+  const paperAccount = robbyAccountForSlot(slot);
+  const ideas = (state?.ideas ?? []).filter((idea) => (lane === "paper" ? idea.account === paperAccount : !isAlpacaPaperAccount(idea.account)));
   const open = ideas.filter((idea) => idea.status === "pending" || idea.status === "approved");
   const earlier = ideas.filter((idea) => idea.status !== "pending" && idea.status !== "approved").slice(0, 8);
 
@@ -394,7 +401,7 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
         <div className="label">{lane === "paper" ? "Paper book" : "Robby"}</div>
         <p className="mt-2 text-sm text-ink-dim">
           {lane === "paper"
-            ? "Stocks, crypto, and options for the Alpaca paper account. Nothing is sent until you tap confirm."
+            ? `Stocks, crypto, and options for the Alpaca ${SLOT_LABEL[slot]} paper account. Nothing is sent until you tap confirm.`
             : "Advice for the MCP and Individual accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab."}
         </p>
       </div>
@@ -432,7 +439,9 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
                 <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{state.weekly.body}</p>
               </div>
             )}
-            {open.length === 0 && <p className="text-sm text-ink-faint">{lane === "paper" ? "No paper ideas." : "No advice."}</p>}
+            {open.length === 0 && (
+              <p className="text-sm text-ink-faint">{lane === "paper" ? `No ideas on the ${SLOT_LABEL[slot]} account.` : "No advice."}</p>
+            )}
             {open.map((idea) => (
               <IdeaCard
                 key={idea.id}
@@ -479,7 +488,7 @@ export function RobbyPanel({ lane }: { lane: "paper" | "advice" }) {
           <ConfirmDialog
             key={confirming.id}
             idea={confirming}
-            mode={state?.trading.mode ?? "paper"}
+            mode={slot === "100k" ? (state?.trading.mode ?? "paper") : "paper"}
             busy={busy}
             error={confirmError}
             onClose={() => {

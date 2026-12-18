@@ -152,7 +152,10 @@ function fromRow(row: Record<string, unknown>): RobbyIdea {
     client_key: row.client_key == null ? null : String(row.client_key),
     source: row.source === "chat" || row.source === "auto" ? row.source : "robby",
     ticker: String(row.ticker),
-    account: row.account === "individual" || row.account === "alpaca_paper" ? row.account : "mcp",
+    account:
+      row.account === "individual" || row.account === "alpaca_paper" || row.account === "alpaca_paper_2k" || row.account === "alpaca_paper_1k"
+        ? row.account
+        : "mcp",
     call: row.call as RobbyIdea["call"],
     side: (row.side as RobbyIdea["side"]) ?? null,
     amount_usd: num(row.amount_usd),

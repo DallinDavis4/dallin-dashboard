@@ -16,7 +16,7 @@ export interface CryptoTicket {
 export function cryptoTicket(
   idea: Pick<RobbyIdea, "ticker" | "account" | "instrument" | "call" | "amount_usd" | "order_type" | "limit_price" | "order_qty" | "options">,
 ): CryptoTicket | null {
-  if (idea.account !== "alpaca_paper" || idea.instrument !== "crypto" || idea.options) return null;
+  if ((idea.account !== "alpaca_paper" && idea.account !== "alpaca_paper_2k" && idea.account !== "alpaca_paper_1k") || idea.instrument !== "crypto" || idea.options) return null;
   if (!PAIR.test(idea.ticker)) return null;
   if (idea.call !== "buy" && idea.call !== "sell" && idea.call !== "trim") return null;
   if (idea.order_type == null) return null;

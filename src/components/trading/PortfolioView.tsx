@@ -14,6 +14,7 @@ import {
   RANGES,
   type Range,
 } from "@/lib/portfolio";
+import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import { type PositionRow, usd } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
 
@@ -154,6 +155,7 @@ export function PortfolioHero({
   marketOpen,
   loading,
   onRefresh,
+  slot = "100k",
 }: {
   account: Account;
   positions: PositionRow[];
@@ -161,11 +163,12 @@ export function PortfolioHero({
   marketOpen: boolean;
   loading: boolean;
   onRefresh: () => void;
+  slot?: AlpacaSlot;
 }) {
   const [range, setRange] = useState<Range>("1D");
   const [hover, setHover] = useState<Point | null>(null);
   const [open, setOpen] = useState(false);
-  const { points, base, error } = useSeries(`/api/trading/history?range=${range}`, pickHistory, range === "1D" ? 60_000 : 300_000);
+  const { points, base, error } = useSeries(withAccountQuery(`/api/trading/history?range=${range}`, slot), pickHistory, range === "1D" ? 60_000 : 300_000);
 
   const value = hover?.v ?? account.equity;
   const change =
@@ -345,17 +348,19 @@ export function HoldingDetail({
   equity,
   onBack,
   actions,
+  slot = "100k",
 }: {
   position: PositionRow;
   equity: number;
   onBack: () => void;
   actions?: ReactNode;
+  slot?: AlpacaSlot;
 }) {
   const h = describeHolding(position);
   const [range, setRange] = useState<Range>("1D");
   const [hover, setHover] = useState<Point | null>(null);
   const { points, error } = useSeries(
-    `/api/trading/bars?symbol=${encodeURIComponent(h.chartSymbol)}&range=${range}`,
+    withAccountQuery(`/api/trading/bars?symbol=${encodeURIComponent(h.chartSymbol)}&range=${range}`, slot),
     pickBars,
     range === "1D" ? 30_000 : 300_000,
   );

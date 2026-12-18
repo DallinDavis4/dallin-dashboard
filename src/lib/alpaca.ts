@@ -1,5 +1,13 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
+import {
+  alpacaEnvNames,
+  alpacaTradingHost,
+  paperCapForSlot,
+  slotMode,
+  type AlpacaSlot,
+} from "@/lib/alpaca-accounts";
 import { isDemoMode } from "@/lib/env";
 import { paperOrderCapUsd, liveOrderCapUsd, orderCapUsd } from "@/lib/order-cap";
 import { BARS_QUERY, HISTORY_QUERY, historyPoints, type Point, type Range } from "@/lib/portfolio";
@@ -7,18 +15,37 @@ import { paperMlegBlock } from "@/lib/robby/defined-risk";
 import { flattenAlpacaOrders, paperEquityBlock, type BrokerOrderView } from "@/lib/robby/equity-stop";
 import type { EquityOrderSpec } from "@/lib/robby/types";
 
+export type { AlpacaSlot } from "@/lib/alpaca-accounts";
+
+const slotStore = new AsyncLocalStorage<AlpacaSlot>();
+
+/** The book for this request. Callers that never set one stay on the original $100k account. */
+export function currentAlpacaSlot(): AlpacaSlot {
+  return slotStore.getStore() ?? "100k";
+}
+
+export function withAlpacaSlot<T>(slot: AlpacaSlot, run: () => Promise<T>): Promise<T> {
+  return slotStore.run(slot, run);
+}
+
 /**
  * Alpaca brokerage, server side only. Keys live in Vercel env vars and never reach the browser.
  * Paper trading unless ALPACA_ENV is exactly "live".
  */
 export type TradingMode = "paper" | "live";
 
-export function tradingMode(): TradingMode {
-  return process.env.ALPACA_ENV?.trim().toLowerCase() === "live" ? "live" : "paper";
+export function tradingMode(slot: AlpacaSlot = currentAlpacaSlot()): TradingMode {
+  return slotMode(slot, process.env.ALPACA_ENV);
 }
 
-export function hasAlpaca(): boolean {
-  return Boolean(process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET_KEY);
+export function hasAlpaca(slot: AlpacaSlot = currentAlpacaSlot()): boolean {
+  const names = alpacaEnvNames(slot);
+  return Boolean(process.env[names.keyId] && process.env[names.secret]);
+}
+
+function slotPaperCap(slot: AlpacaSlot = currentAlpacaSlot()): number {
+  const names = alpacaEnvNames(slot);
+  return paperCapForSlot(slot, process.env[names.paperCap], paperOrderCapUsd);
 }
 
 /** Largest single live order, in dollars. Paper orders use effectiveOrderCapUsd. */
@@ -27,8 +54,9 @@ export function maxOrderUsd(): number {
 }
 
 /** Paper cap when ALPACA_ENV is not exactly live. Live keeps maxOrderUsd. */
-export function effectiveOrderCapUsd(): number {
-  return orderCapUsd(tradingMode(), {
+export function effectiveOrderCapUsd(slot: AlpacaSlot = currentAlpacaSlot()): number {
+  if (slot !== "100k") return slotPaperCap(slot);
+  return orderCapUsd(tradingMode("100k"), {
     live: process.env.ALPACA_MAX_ORDER_USD,
     paper: process.env.ALPACA_PAPER_MAX_ORDER_USD,
   });
@@ -37,10 +65,8 @@ export function effectiveOrderCapUsd(): number {
 /** Local demo mode only: point at a fake Alpaca for tests. Ignored in production. */
 const testUrl = () => (isDemoMode ? process.env.ALPACA_TEST_URL : undefined);
 
-function tradingBase(): string {
-  const t = testUrl();
-  if (t) return t;
-  return tradingMode() === "live" ? "https://api.alpaca.markets" : "https://paper-api.alpaca.markets";
+function tradingBase(slot: AlpacaSlot = currentAlpacaSlot()): string {
+  return alpacaTradingHost(slot, { alpacaEnv: process.env.ALPACA_ENV, testUrl: testUrl() });
 }
 
 /** The brokerage host this process will call. Autonomous paper orders require the paper host. */
@@ -59,12 +85,14 @@ export class AlpacaError extends Error {
 }
 
 async function call<T>(base: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  if (!hasAlpaca()) throw new AlpacaError("Alpaca is not connected", 503);
+  const slot = currentAlpacaSlot();
+  const names = alpacaEnvNames(slot);
+  if (!hasAlpaca(slot)) throw new AlpacaError("Alpaca is not connected", 503);
   const res = await fetch(base + path, {
     method: init.method ?? "GET",
     headers: {
-      "APCA-API-KEY-ID": process.env.ALPACA_API_KEY_ID!,
-      "APCA-API-SECRET-KEY": process.env.ALPACA_API_SECRET_KEY!,
+      "APCA-API-KEY-ID": process.env[names.keyId]!,
+      "APCA-API-SECRET-KEY": process.env[names.secret]!,
       ...(init.body ? { "Content-Type": "application/json" } : {}),
     },
     body: init.body ? JSON.stringify(init.body) : undefined,
@@ -300,7 +328,7 @@ export async function placePaperEquityOrder(
 ): Promise<Order> {
   const blocked = paperEquityBlock(tradingMode(), tradingBase());
   if (blocked) throw new AlpacaError(blocked, 403);
-  const max = paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD);
+  const max = slotPaperCap();
   if (o.estimated_usd > max + 0.001) {
     throw new AlpacaError(`That's about $${o.estimated_usd.toFixed(0)}, over the $${max.toFixed(0)} paper per-order limit.`, 400);
   }
@@ -438,7 +466,7 @@ export async function placeDefinedRiskOption(
     const blocked = paperMlegBlock(tradingMode(), tradingBase());
     if (blocked) throw new AlpacaError(blocked, 403);
   }
-  const max = intent === "sell_to_open" ? paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD) : effectiveOrderCapUsd();
+  const max = intent === "sell_to_open" ? slotPaperCap() : effectiveOrderCapUsd();
   const risk = Math.max(o.limit_price * 100 * o.qty, o.risk_usd ?? 0);
   if (risk > max + 0.001) throw new AlpacaError(`That's about $${risk.toFixed(0)}, over the $${max.toFixed(0)} per-order limit.`, 400);
   const body: Record<string, string> = {
@@ -461,7 +489,7 @@ export async function placePaperMleg(
 ): Promise<Order> {
   const blocked = paperMlegBlock(tradingMode(), tradingBase());
   if (blocked) throw new AlpacaError(blocked, 403);
-  const max = paperOrderCapUsd(process.env.ALPACA_PAPER_MAX_ORDER_USD);
+  const max = slotPaperCap();
   if (o.max_loss_usd > max + 0.001) throw new AlpacaError(`Max loss is about $${o.max_loss_usd.toFixed(0)}, over the $${max.toFixed(0)} paper per-order limit.`, 400);
   const body: Record<string, unknown> = {
     order_class: "mleg",

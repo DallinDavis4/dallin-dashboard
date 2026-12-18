@@ -307,6 +307,7 @@ const ORDER_FIELDS = new Set([
   "stop_loss",
   "legs",
   "position_intent",
+  "account",
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -468,7 +469,7 @@ export interface CloseBody {
 export function parseCloseBody(data: unknown): { ok: true; value: CloseBody } | { ok: false; error: string } {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "body must be an object" };
   const body = data as Record<string, unknown>;
-  const extra = Object.keys(body).filter((key) => !["idempotency_key", "symbol", "limit_price", "qty", "thesis", "legs"].includes(key));
+  const extra = Object.keys(body).filter((key) => !["idempotency_key", "symbol", "limit_price", "qty", "thesis", "legs", "account"].includes(key));
   if (extra.length > 0) return { ok: false, error: `Unknown field ${extra[0]}` };
   if (typeof body.idempotency_key !== "string" || !validIdempotencyKey(body.idempotency_key)) {
     return { ok: false, error: "idempotency_key must be 8 to 48 letters, numbers, _ or -" };

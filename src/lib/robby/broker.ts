@@ -1,5 +1,6 @@
 import "server-only";
-import { effectiveOrderCapUsd, AlpacaError, cancelOrder, closePosition, getOrder, getOrderByClientOrderId, getOrders, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, placePaperEquityOrder, placePaperMleg, tradingBaseUrl } from "@/lib/alpaca";
+import { missingAlpacaMessage, slotForRobbyAccount } from "@/lib/alpaca-accounts";
+import { effectiveOrderCapUsd, AlpacaError, cancelOrder, closePosition, currentAlpacaSlot, getOrder, getOrderByClientOrderId, getOrders, hasAlpaca, longPosition, placeCryptoOrder, placeDefinedRiskOption, placeOrder, placePaperEquityOrder, placePaperMleg, tradingBaseUrl, withAlpacaSlot } from "@/lib/alpaca";
 import { childStopIds } from "./equity-stop";
 import { hasSupabase, isDemoMode } from "@/lib/env";
 import { autonomousPaperBlock, type PaperOrderPlan } from "./autonomous";
@@ -17,7 +18,7 @@ export async function assertCanSend(ticket: TradeTicket, email: string | null): 
     throw new RobbyError("Sign in on the dashboard to place an order.", 403);
   }
   if (!hasAlpaca()) {
-    throw new RobbyError("Alpaca is not connected. Add ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in Vercel.", 503);
+    throw new RobbyError(missingAlpacaMessage(currentAlpacaSlot()), 503);
   }
   const max = effectiveOrderCapUsd();
   if (ticket.estimated_usd > max) {
@@ -31,6 +32,12 @@ export async function assertCanSend(ticket: TradeTicket, email: string | null): 
 
 /** The only function in Robby that calls placeOrder. Chat, the external API, and sweeps do not. */
 export async function placeConfirmedEquity(idea: RobbyIdea, email: string | null): Promise<RobbyIdea> {
+  const slot = slotForRobbyAccount(idea.account);
+  if (!slot) throw new RobbyError("This idea is advice only", 403);
+  return withAlpacaSlot(slot, () => placeConfirmedOnSlot(idea, email));
+}
+
+async function placeConfirmedOnSlot(idea: RobbyIdea, email: string | null): Promise<RobbyIdea> {
   const ticket = tradeTicket(idea);
   if (!ticket) throw new RobbyError("This idea is advice only", 403);
   await assertCanSend(ticket, email);
@@ -108,7 +115,7 @@ export function assertAutonomousPaper(): void {
   });
   if (reason) throw new RobbyError(reason, 403);
   if (!hasAlpaca()) {
-    throw new RobbyError("Alpaca is not connected. Add ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY in Vercel.", 503);
+    throw new RobbyError(missingAlpacaMessage(currentAlpacaSlot()), 503);
   }
 }
 
@@ -235,17 +242,21 @@ export async function cancelAutonomousPaperOrder(id: string) {
 
 /** Read working Alpaca orders and store a fill or a terminal failure. Does not place or cancel. */
 export async function syncWorkingOrders(): Promise<void> {
-  if (!hasAlpaca() || isDemoMode || !hasSupabase) return;
+  if (isDemoMode || !hasSupabase) return;
   const store = getRobbyStore();
   const ideas = await store.listIdeas(100);
   for (const idea of ideas) {
     if (idea.status !== "approved" || !idea.alpaca_order_id) continue;
+    const slot = slotForRobbyAccount(idea.account);
+    if (!slot || !hasAlpaca(slot)) continue;
     try {
-      const order = await getOrder(idea.alpaca_order_id);
-      const next = withBrokerResult(idea, { id: order.id, status: order.status, filled_avg_price: order.filled_avg_price }, new Date());
-      if (next.status !== idea.status || next.alpaca_status !== idea.alpaca_status || next.fill_price !== idea.fill_price) {
-        await store.transition("approved", next);
-      }
+      await withAlpacaSlot(slot, async () => {
+        const order = await getOrder(idea.alpaca_order_id!);
+        const next = withBrokerResult(idea, { id: order.id, status: order.status, filled_avg_price: order.filled_avg_price }, new Date());
+        if (next.status !== idea.status || next.alpaca_status !== idea.alpaca_status || next.fill_price !== idea.fill_price) {
+          await store.transition("approved", next);
+        }
+      });
     } catch (error) {
       console.error("[robby] order status", error instanceof Error ? error.message : "error");
     }

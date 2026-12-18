@@ -15,7 +15,9 @@ import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
 import { cn } from "@/lib/utils";
 import { MarketLeads } from "@/components/trading/MarketLeads";
+import { PaperAccountSwitch } from "@/components/trading/PaperAccountSwitch";
 import { TradingPanel } from "@/components/trading/TradingPanel";
+import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 
 const RobbyPanel = dynamic(() => import("@/components/trading/RobbyPanel").then((m) => m.RobbyPanel), {
   loading: () => (
@@ -34,6 +36,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
   const { state, link, lastSync, changed } = useLiveDashboard(initial, mode);
   const [section, setSection] = useState<string | null>(null);
   const [account, setAccount] = useState<"robinhood" | "alpaca">("robinhood");
+  const [paperSlot, setPaperSlot] = useState<AlpacaSlot>("100k");
 
   const agents = useMemo(() => state.agents.filter((a) => !HIDDEN_AGENTS.has(a.name.trim().toLowerCase())), [state.agents]);
 
@@ -110,8 +113,9 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                   <RobbyPanel lane="advice" />
                 </div>
                 <div role="tabpanel" hidden={account !== "alpaca"} className="space-y-4">
-                  <RobbyPanel lane="paper" />
-                  <TradingPanel />
+                  <PaperAccountSwitch value={paperSlot} onChange={setPaperSlot} />
+                  <RobbyPanel key={`paper-ideas-${paperSlot}`} lane="paper" slot={paperSlot} />
+                  <TradingPanel key={`paper-book-${paperSlot}`} slot={paperSlot} />
                 </div>
                 </div>
               </div>

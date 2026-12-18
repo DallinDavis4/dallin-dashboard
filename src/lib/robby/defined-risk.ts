@@ -380,7 +380,7 @@ export function evaluateSpread(order: SpreadOrder, book: CoverBook, cap: number)
   }
   if (math.unbounded || !Number.isFinite(math.max_loss_usd)) return { ok: false, error: "This order has unlimited loss. A short call or put must be covered so max loss is a known amount." };
   const saved = storedLegs(legs);
-  if (math.max_loss_usd > cap + 0.001) return { ok: false, error: `Max loss on this ${strategyLabel(strategy, saved)} is about $${math.max_loss_usd.toFixed(0)}, over the $${cap.toFixed(0)} paper per-order limit (ALPACA_PAPER_MAX_ORDER_USD).` };
+  if (math.max_loss_usd > cap + 0.001) return { ok: false, error: `Max loss on this ${strategyLabel(strategy, saved)} is about $${math.max_loss_usd.toFixed(0)}, over the $${cap.toFixed(0)} paper per-order limit.` };
   const named = opens.length === 0 ? nameStrategy(closePackage) : strategy;
   const spot = [...(opens.length === 0 ? closePackage : openPackage)].sort((a, b) => a.expiration.localeCompare(b.expiration) || a.strike - b.strike);
   return {
