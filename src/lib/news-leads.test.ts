@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { feedTimeMs, filterNewsLeads, mergeNewsLeads, sentimentTone } from "./news-leads";
+import { feedTimeMs, filterNewsLeads, mergeNewsLeads, moversAsOf, needsAlphaVantageNews, newestNewsMs, sentimentTone } from "./news-leads";
 
 test("sentiment labels collapse to bullish, bearish, or neutral", () => {
   assert.equal(sentimentTone("Somewhat-Bullish"), "bullish");
@@ -89,4 +89,30 @@ test("Headlines and SEC filings join the feed, tagged for holdings and the watch
   assert.equal(filterNewsLeads(items, "watchlist").length, 1);
   assert.equal(filterNewsLeads(items, "bullish").length, 1);
   assert.equal(filterNewsLeads(items, "all").length, 3);
+});
+
+test("newestNewsMs ignores lead rows and finds the latest headline", () => {
+  const items = mergeNewsLeads({
+    movers: { topGainers: [{ ticker: "AAPL", price: 1, changeAmount: 0, changePercent: 1 }] },
+    alpacaNews: [
+      { id: "1", headline: "Older", url: null, created_at: "2026-12-24T10:00:00Z" },
+      { id: "2", headline: "Newer", url: null, created_at: "2026-12-24T12:30:00Z" },
+    ],
+    marketNews: [{ title: "From CNBC", url: null, summary: null, publishedAt: "2026-12-24T12:00:00.000Z", publisher: "CNBC" }],
+  });
+  assert.equal(newestNewsMs(items), Date.parse("2026-12-24T12:30:00Z"));
+  assert.equal(newestNewsMs([]), 0);
+});
+
+test("Alpha Vantage news is only a fallback when live sources have no headlines", () => {
+  assert.equal(needsAlphaVantageNews(0), true);
+  assert.equal(needsAlphaVantageNews(12), false);
+});
+
+test("moversAsOf reads Alpha Vantage's last_updated", () => {
+  assert.equal(moversAsOf("2026-12-23 16:15:59 US/Eastern"), "Dec 23, 4:15 PM ET");
+  assert.equal(moversAsOf("2026-12-23 09:05:00"), "Dec 23, 9:05 AM");
+  assert.equal(moversAsOf("2026-12-23 00:10:00 US/Eastern"), "Dec 23, 12:10 AM ET");
+  assert.equal(moversAsOf(null), null);
+  assert.equal(moversAsOf("yesterday"), null);
 });

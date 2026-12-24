@@ -16,29 +16,48 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Pr
   return value;
 }
 
-const DEFAULT_FEEDS = ["https://feeds.content.dowjones.io/public/rss/mw_topstories"];
+/** Free public RSS feeds, no keys or accounts. Each one that can't be reached is skipped and shown as offline. */
+const DEFAULT_FEEDS = [
+  "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+  "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+  "https://www.cnbc.com/id/15839069/device/rss/rss.html",
+  "https://seekingalpha.com/market_currents.xml",
+  "https://www.investing.com/rss/news_25.rss",
+];
 
-/** `MARKET_NEWS_FEEDS`: up to 4 comma-separated RSS URLs. Defaults to MarketWatch top stories. */
+const MAX_FEEDS = 6;
+
+/** `MARKET_NEWS_FEEDS`: up to 6 comma-separated RSS URLs. Defaults to MarketWatch, CNBC, Seeking Alpha and Investing.com. */
 export function marketFeedUrls(): string[] {
   const raw = process.env.MARKET_NEWS_FEEDS?.trim();
   const list = raw ? raw.split(",").map((s) => safeUrl(s)).filter((u): u is string => Boolean(u)) : DEFAULT_FEEDS;
-  return list.slice(0, 4);
+  return list.slice(0, MAX_FEEDS);
 }
 
 export function publisherFor(url: string): string {
   const host = new URL(url).hostname;
   if (/marketwatch|dowjones/.test(host)) return "MarketWatch";
+  if (/(^|\.)cnbc\.com$/.test(host)) return "CNBC";
+  if (/(^|\.)seekingalpha\.com$/.test(host)) return "Seeking Alpha";
+  if (/(^|\.)investing\.com$/.test(host)) return "Investing.com";
   return host.replace(/^(www|feeds)\./, "");
 }
 
+/** How each publisher did on the last check. Publishers with two feeds (CNBC) report once. */
+export type FeedSourceStatus = { name: string; ok: boolean; count: number };
+
 export type MarketNewsItem = RssItem & { publisher: string };
 
-export async function getMarketNews(): Promise<{ items: MarketNewsItem[]; error: string | null }> {
+export async function getMarketNews(): Promise<{ items: MarketNewsItem[]; error: string | null; sources: FeedSourceStatus[] }> {
+  const urls = marketFeedUrls();
   const results = await Promise.allSettled(
-    marketFeedUrls().map((url) =>
+    urls.map((url) =>
       cached(`rss:${url}`, 5 * 60_000, async () => {
         const res = await fetch(url, {
-          headers: { Accept: "application/rss+xml, application/xml, text/xml" },
+          headers: {
+            Accept: "application/rss+xml, application/xml, text/xml",
+            "User-Agent": "Mozilla/5.0 (compatible; MissionControlNews/1.0)",
+          },
           cache: "no-store",
           signal: AbortSignal.timeout(8_000),
         });
@@ -52,7 +71,21 @@ export async function getMarketNews(): Promise<{ items: MarketNewsItem[]; error:
   const items = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   const failed = results.filter((r) => r.status === "rejected");
   for (const r of failed) console.error("[feeds/rss]", (r as PromiseRejectedResult).reason);
-  return { items, error: failed.length > 0 && items.length === 0 ? "Market headlines are unavailable right now." : null };
+  const byName = new Map<string, FeedSourceStatus>();
+  results.forEach((r, i) => {
+    const name = publisherFor(urls[i]!);
+    const row = byName.get(name) ?? { name, ok: false, count: 0 };
+    if (r.status === "fulfilled") {
+      row.ok = true;
+      row.count += r.value.length;
+    }
+    byName.set(name, row);
+  });
+  return {
+    items,
+    error: failed.length > 0 && items.length === 0 ? "Market headlines are unavailable right now." : null,
+    sources: [...byName.values()],
+  };
 }
 
 /**
