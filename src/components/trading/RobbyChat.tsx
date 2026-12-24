@@ -96,7 +96,7 @@ function ChatThread({
       : "Ask about a position, a buy, or the target mix. A concrete call is saved as a pending idea. Nothing here places a trade.";
 
   return (
-    <div className="flex h-[28rem] flex-col">
+    <div className="flex h-[18rem] flex-col sm:h-[22rem]">
       <div ref={scroller} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite">
         {messages.length === 0 && <p className="text-sm text-ink-dim">{empty}</p>}
         {messages.map((message) => {

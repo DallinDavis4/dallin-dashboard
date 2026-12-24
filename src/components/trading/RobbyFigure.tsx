@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { TiltCard } from "./TiltCard";
 import { cn } from "@/lib/utils";
 
@@ -17,10 +18,11 @@ export function RobbyFigure({
   const visor = mood === "up" ? "#7dffc3" : mood === "down" ? "#ff8aa0" : "#9be7ff";
   const body = mood === "down" ? "#c44b68" : "#3d7dff";
   const bodyDark = mood === "down" ? "#7a2438" : "#1d3f9a";
+  const uid = useId().replace(/:/g, "");
 
   return (
     <div className={cn("flex items-center gap-3", compact && "gap-2")}>
-      <div className="robby-stage relative grid place-items-center" style={{ width: compact ? 52 : 72, height: compact ? 62 : 84 }}>
+      <div className="robby-stage relative grid place-items-center overflow-visible" style={{ width: compact ? 56 : 72, height: compact ? 72 : 84 }}>
         <div
           aria-hidden
           className="absolute bottom-0 h-2.5 w-10 rounded-full bg-black/50 blur-[3px]"
@@ -34,17 +36,17 @@ export function RobbyFigure({
           aria-hidden
         >
           <defs>
-            <linearGradient id={`robby-body-${mood}`} x1="0" x2="1" y1="0" y2="1">
+            <linearGradient id={`robby-body-${uid}`} x1="0" x2="1" y1="0" y2="1">
               <stop offset="0%" stopColor="#ffffff" stopOpacity="0.35" />
               <stop offset="38%" stopColor={body} />
               <stop offset="100%" stopColor={bodyDark} />
             </linearGradient>
-            <linearGradient id={`robby-visor-${mood}`} x1="0" x2="1" y1="0" y2="1">
+            <linearGradient id={`robby-visor-${uid}`} x1="0" x2="1" y1="0" y2="1">
               <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
               <stop offset="28%" stopColor={visor} />
               <stop offset="100%" stopColor="#16324a" />
             </linearGradient>
-            <radialGradient id={`robby-shine-${mood}`} cx="32%" cy="28%" r="40%">
+            <radialGradient id={`robby-shine-${uid}`} cx="32%" cy="28%" r="40%">
               <stop offset="0%" stopColor="#ffffff" stopOpacity="0.85" />
               <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
             </radialGradient>
@@ -53,11 +55,11 @@ export function RobbyFigure({
           <rect x="18" y="34" width="12" height="28" rx="6" fill={bodyDark} />
           <path
             d="M28 18c0-8 6-14 14-14h2c10 0 18 8 18 20v34c0 10-7 18-16 18h-8c-9 0-16-8-16-18V38c0-8 2-14 6-20z"
-            fill={`url(#robby-body-${mood})`}
+            fill={`url(#robby-body-${uid})`}
           />
           <path d="M30 70h8v12c0 3-2 5-4 5s-4-2-4-5V70zm16 0h8v12c0 3-2 5-4 5s-4-2-4-5V70z" fill={bodyDark} />
-          <ellipse cx="46" cy="36" rx="16" ry="11" fill={`url(#robby-visor-${mood})`} />
-          <ellipse cx="40" cy="32" rx="8" ry="4.5" fill={`url(#robby-shine-${mood})`} />
+          <ellipse cx="46" cy="36" rx="16" ry="11" fill={`url(#robby-visor-${uid})`} />
+          <ellipse cx="40" cy="32" rx="8" ry="4.5" fill={`url(#robby-shine-${uid})`} />
           <path d="M34 36c4 3 12 3 16 0" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" />
         </svg>
       </div>

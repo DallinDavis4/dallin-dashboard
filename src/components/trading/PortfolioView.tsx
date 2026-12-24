@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, YAxis } from "recharts";
 import {
+  afterLastReset,
   allocationMix,
   changeFrom,
   describeHolding,
@@ -140,7 +141,7 @@ function LineChart({
   const reduce = useReducedMotion();
   const last = points.length - 1;
   return (
-    <div className="h-36 w-full touch-pan-y sm:h-48" onMouseLeave={() => onHover(null)} onTouchEnd={() => onHover(null)}>
+    <div className="h-40 w-full touch-pan-y sm:h-52" onMouseLeave={() => onHover(null)} onTouchEnd={() => onHover(null)}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
           <defs>
@@ -194,9 +195,9 @@ function RangeTabs({ value, onChange }: { value: Range; onChange: (r: Range) => 
 }
 
 function ChartBody({ points, error, children }: { points: Point[] | null; error: string | null; children: ReactNode }) {
-  if (error && !points) return <p className="grid h-36 place-items-center text-sm text-red sm:h-48">{error}</p>;
-  if (!points) return <div className="grid h-36 place-items-center text-sm text-ink-faint sm:h-48 animate-pulse">Loading chart…</div>;
-  if (points.length < 2) return <p className="grid h-36 place-items-center text-sm text-ink-faint sm:h-48">No history for this range yet.</p>;
+  if (error && !points) return <p className="grid h-40 place-items-center text-sm text-red sm:h-52">{error}</p>;
+  if (!points) return <div className="grid h-40 place-items-center text-sm text-ink-faint sm:h-52 animate-pulse">Loading chart…</div>;
+  if (points.length < 2) return <p className="grid h-40 place-items-center text-sm text-ink-faint sm:h-52">No history for this range yet.</p>;
   return <>{children}</>;
 }
 
@@ -232,8 +233,11 @@ export function PortfolioHero({
   const [range, setRange] = useState<Range>("1D");
   const [hover, setHover] = useState<Point | null>(null);
   const [open, setOpen] = useState(false);
-  const { points, base, error } = useSeries(withAccountQuery(`/api/trading/history?range=${range}`, slot), pickHistory, range === "1D" ? 60_000 : 300_000);
+  const history = useSeries(withAccountQuery(`/api/trading/history?range=${range}`, slot), pickHistory, range === "1D" ? 60_000 : 300_000);
   const week = useSeries(withAccountQuery("/api/trading/history?range=1W", slot), pickHistory, 300_000);
+  const points = history.points ? afterLastReset(history.points) : null;
+  const base = range === "1D" ? history.base : (points?.[0]?.v ?? null);
+  const error = history.error;
 
   const value = hover?.v ?? account.equity;
   const change =
@@ -246,47 +250,43 @@ export function PortfolioHero({
   const glow = account.day_pl > 0 ? "up" : account.day_pl < 0 ? "down" : "flat";
 
   return (
-    <>
-      <TiltCard glow={glow} className="order-1 p-3 sm:p-5 min-[1400px]:col-start-1">
-        <div className="relative z-10">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="label">Investing</span>
-              <span
-                className={cn(
-                  "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-                  mode === "live" ? "border-red/50 text-red" : "border-amber/50 text-amber",
-                )}
-              >
-                {mode === "live" ? "Live" : "Paper"}
-              </span>
-              <span className={cn("text-[12px]", marketOpen ? "text-green" : "text-ink-faint")}>{marketOpen ? "Market open" : "Market closed"}</span>
-            </div>
-            <button type="button" onClick={onRefresh} className="text-ink-faint hover:text-ink" aria-label="Refresh trading data">
-              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-            </button>
+    <TiltCard glow={glow} className="p-3 sm:p-4">
+      <div className="relative z-10">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="label">Investing</span>
+            <span
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                mode === "live" ? "border-red/50 text-red" : "border-amber/50 text-amber",
+              )}
+            >
+              {mode === "live" ? "Live" : "Paper"}
+            </span>
+            <span className={cn("text-[12px]", marketOpen ? "text-green" : "text-ink-faint")}>{marketOpen ? "Market open" : "Market closed"}</span>
           </div>
-
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-3" aria-live="polite">
-            <Kpi label="Equity" text={usd(value)} />
-            <Kpi label="Today's P/L" text={signed(account.day_pl)} toneClass={tone(account.day_pl)} />
-            <Kpi label="Week P/L" text={weekPl ? signed(weekPl.amount) : "—"} toneClass={weekPl ? tone(weekPl.amount) : "text-ink-faint"} />
-            <Kpi label="Cash" text={usd(account.cash)} />
-          </div>
-
-          <div className="mt-2 hidden flex-wrap items-center justify-between gap-3 xl:flex">
-            <RobbyFigure dayPl={account.day_pl} status={account.day_pl >= 0 ? "Green day" : "Red day"} compact />
-            <AllocationRing stocks={mix.stocks} spreads={mix.spreads} cash={mix.cash} />
-          </div>
+          <button type="button" onClick={onRefresh} className="text-ink-faint hover:text-ink" aria-label="Refresh trading data">
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+          </button>
         </div>
-      </TiltCard>
 
-      <div className="glass hud order-3 p-3 sm:order-2 sm:p-5 min-[1400px]:col-start-1 min-[1400px]:row-start-2">
-        <div className={cn("text-[13px] font-semibold tabular-nums sm:text-[15px]", change ? tone(change.amount) : "text-ink-faint")}>
+        <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4" aria-live="polite">
+          <Kpi label="Equity" text={usd(value)} />
+          <Kpi label="Today's P/L" text={signed(account.day_pl)} toneClass={tone(account.day_pl)} />
+          <Kpi label="Week P/L" text={weekPl ? signed(weekPl.amount) : "—"} toneClass={weekPl ? tone(weekPl.amount) : "text-ink-faint"} />
+          <Kpi label="Cash" text={usd(account.cash)} />
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <RobbyFigure dayPl={account.day_pl} status={account.day_pl >= 0 ? "Green day" : "Red day"} compact />
+          <AllocationRing stocks={mix.stocks} spreads={mix.spreads} cash={mix.cash} />
+        </div>
+
+        <div className={cn("mt-2 text-[13px] font-semibold tabular-nums sm:text-[15px]", change ? tone(change.amount) : "text-ink-faint")}>
           {change ? `${signed(change.amount)} (${pctText(change.pct)})` : "—"}{" "}
           <span className="font-normal text-ink-dim">{hover ? whenText(hover.t, range) : RANGE_WORDS[range]}</span>
         </div>
-        <div className="mt-2">
+        <div className="mt-1">
           <ChartBody points={points} error={error}>
             <LineChart points={points ?? []} base={range === "1D" ? base : null} up={up} range={range} onHover={setHover} />
           </ChartBody>
@@ -302,7 +302,7 @@ export function PortfolioHero({
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="mt-1 hidden w-full items-center justify-between py-3 text-left xl:flex"
+          className="mt-1 flex w-full items-center justify-between py-2 text-left"
         >
           <span className="text-[15px] font-semibold text-ink">Buying power</span>
           <span className="flex items-center gap-2 text-[15px] tabular-nums text-ink">
@@ -311,7 +311,7 @@ export function PortfolioHero({
           </span>
         </button>
         {open && (
-          <dl className="hidden grid-cols-2 gap-3 border-t border-white/10 pt-3 sm:grid-cols-4 xl:grid">
+          <dl className="grid grid-cols-2 gap-3 border-t border-white/10 pt-3 sm:grid-cols-4">
             {[
               ["Cash", usd(account.cash), "text-ink"],
               ["Invested", usd(invested), "text-ink"],
@@ -326,7 +326,7 @@ export function PortfolioHero({
           </dl>
         )}
       </div>
-    </>
+    </TiltCard>
   );
 }
 
@@ -396,16 +396,6 @@ function PositionRowButton({
   );
 }
 
-/** Robby and the allocation ring, shown under positions on smaller screens so the chart stays at the top. */
-export function PortfolioMascot({ account, positions }: { account: Account; positions: PositionRow[] }) {
-  const mix = allocationMix(positions, account.cash);
-  return (
-    <div className="glass hud flex flex-wrap items-center justify-between gap-3 p-4 xl:hidden">
-      <RobbyFigure dayPl={account.day_pl} status={account.day_pl >= 0 ? "Green day" : "Red day"} compact />
-      <AllocationRing stocks={mix.stocks} spreads={mix.spreads} cash={mix.cash} />
-    </div>
-  );
-}
 
 /** Positions split into stocks and options; each row opens its detail. */
 export function HoldingsList({

@@ -2,9 +2,9 @@
 
 import { ChevronDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { robbyAccountForSlot, SLOT_LABEL, type AlpacaSlot } from "@/lib/alpaca-accounts";
-import { accountLabel, accountTradable, isAlpacaPaperAccount } from "@/lib/robby/accounts";
+import { accountLabel, isAlpacaPaperAccount } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import {
   actionedBy,
@@ -22,9 +22,11 @@ import {
 } from "@/lib/robby/idea-display";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
 import { usd } from "@/lib/robby/format";
-import type { AccountSnapshot, PortfolioSnapshot, RobbyIdea, RobbyState } from "@/lib/robby/types";
+import type { RobbyIdea, RobbyState } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
+import { AllocationRing } from "./AllocationRing";
 import { getPaperIdeasOpen, getPaperIdeasOpenServer, setPaperIdeasOpen, subscribePaperIdeasOpen } from "./paperIdeasOpen";
+import { Odometer } from "./Odometer";
 import { RobbyChat } from "./RobbyChat";
 import { RobbyFigure } from "./RobbyFigure";
 
@@ -46,87 +48,6 @@ function robinhoodDayTone(state: RobbyState | null): number | null {
 async function readError(res: Response): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   return body.error || res.statusText || "Request failed";
-}
-
-function SnapshotCard({ snapshot }: { snapshot: PortfolioSnapshot | null }) {
-  if (!snapshot) {
-    return (
-      <div className="glass hud p-4">
-        <div className="label">Portfolio</div>
-        <p className="mt-2 text-sm text-ink-faint">No snapshot yet. Robby posts one through the API.</p>
-      </div>
-    );
-  }
-  const advice = snapshot.accounts.filter((account) => !isAlpacaPaperAccount(account.account));
-  return (
-    <div className="glass hud space-y-4 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="label">Portfolio · posted by Robby</div>
-        <time className="font-mono text-[11px] text-ink-faint" dateTime={snapshot.as_of}>
-          {new Date(snapshot.as_of).toLocaleString()}
-        </time>
-      </div>
-      {advice.length === 0 ? (
-        <p className="text-sm text-ink-faint">No MCP or Individual accounts in this snapshot.</p>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {advice.map((account) => (
-            <AccountBlock key={account.account} account={account} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AccountBlock({ account }: { account: AccountSnapshot }) {
-  const cashPct = account.equity_usd > 0 ? account.cash_usd / account.equity_usd : 0;
-  const drawdown =
-    account.peak_equity_usd && account.peak_equity_usd > 0 ? (account.equity_usd - account.peak_equity_usd) / account.peak_equity_usd : null;
-  const paused = drawdown != null && drawdown <= -0.2;
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-2">
-        <div className="font-display text-[11px] tracking-[0.16em] text-ink uppercase">{accountLabel(account.account)}</div>
-        {!accountTradable(account.account) && <span className="text-[11px] text-violet">Advice only</span>}
-      </div>
-      <dl className="mt-2 grid grid-cols-3 gap-2">
-        <div>
-          <dt className="label !text-[9px]">Equity</dt>
-          <dd className="font-mono text-sm text-ink">{usd(account.equity_usd)}</dd>
-        </div>
-        <div>
-          <dt className="label !text-[9px]">Cash</dt>
-          <dd className="font-mono text-sm text-ink">
-            {usd(account.cash_usd)} <span className="text-ink-faint">({(cashPct * 100).toFixed(0)}%)</span>
-          </dd>
-        </div>
-        <div>
-          <dt className="label !text-[9px]">Vs peak</dt>
-          <dd className={cn("font-mono text-sm", paused ? "text-amber" : "text-ink")}>{drawdown == null ? "—" : `${(drawdown * 100).toFixed(1)}%`}</dd>
-        </div>
-      </dl>
-      {paused && <p className="mt-2 text-xs text-amber">20% below peak. Robby should pause new buys.</p>}
-      {account.holdings.length === 0 ? (
-        <p className="mt-2 text-sm text-ink-faint">No holdings in this snapshot.</p>
-      ) : (
-        <ul className="mt-2 space-y-1">
-          {[...account.holdings]
-            .sort((a, b) => b.market_value_usd - a.market_value_usd)
-            .slice(0, 8)
-            .map((holding) => (
-              <li key={holding.ticker} className="flex justify-between gap-3 font-mono text-xs">
-                <span className="text-ink">{holding.ticker}</span>
-                <span className="text-ink-dim">
-                  {usd(holding.market_value_usd)}
-                  {holding.weight != null && <span className="text-ink-faint"> · {(holding.weight * 100).toFixed(0)}%</span>}
-                </span>
-              </li>
-            ))}
-        </ul>
-      )}
-    </div>
-  );
 }
 
 function IdeaCard({
@@ -371,6 +292,112 @@ function ConfirmDialog({
   );
 }
 
+function RobinhoodBook({
+  state,
+  ideas,
+  onProposed,
+}: {
+  state: RobbyState | null;
+  ideas: ReactNode;
+  onProposed: () => void;
+}) {
+  const accounts = (state?.snapshot?.accounts ?? []).filter((account) => !isAlpacaPaperAccount(account.account));
+  const equity = accounts.reduce((n, account) => n + account.equity_usd, 0);
+  const cash = accounts.reduce((n, account) => n + account.cash_usd, 0);
+  const peak = accounts.reduce((n, account) => n + (account.peak_equity_usd ?? account.equity_usd), 0);
+  const stocks = accounts.reduce((n, account) => n + account.holdings.reduce((sum, holding) => sum + holding.market_value_usd, 0), 0);
+  const vsPeak = peak > 0 ? equity - peak : 0;
+  const holdings = accounts
+    .flatMap((account) => account.holdings.map((holding) => ({ ...holding, account: account.account })))
+    .sort((a, b) => b.market_value_usd - a.market_value_usd);
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-start">
+      <div className="order-1 min-w-0 xl:col-start-1">
+        <div className="glass hud p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="label">Investing · Robinhood</div>
+            <span className="text-[11px] text-violet">Advice only</span>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+              <div className="label !text-[9px]">Equity</div>
+              <Odometer text={usd(equity)} className="mt-1 text-[15px] font-semibold text-ink" />
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+              <div className="label !text-[9px]">Vs peak</div>
+              <Odometer text={`${vsPeak >= 0 ? "+" : "−"}${usd(Math.abs(vsPeak))}`} className={cn("mt-1 text-[15px] font-semibold", vsPeak < 0 ? "text-red" : "text-green")} />
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+              <div className="label !text-[9px]">Cash</div>
+              <Odometer text={usd(cash)} className="mt-1 text-[15px] font-semibold text-ink" />
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+              <div className="label !text-[9px]">Accounts</div>
+              <div className="mt-1 text-[15px] font-semibold tabular-nums text-ink">{accounts.length || "—"}</div>
+            </div>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <RobbyFigure dayPl={robinhoodDayTone(state)} status="Watching Robinhood" compact />
+            <AllocationRing stocks={stocks} spreads={0} cash={cash} />
+          </div>
+          <div className="mt-2 text-[13px] font-semibold tabular-nums text-ink-dim">
+            {state?.snapshot ? `Snapshot ${new Date(state.snapshot.as_of).toLocaleString()}` : "No snapshot yet"}
+          </div>
+          <div className="mt-2 grid h-40 place-items-center rounded-2xl border border-white/8 bg-black/20 text-sm text-ink-dim sm:h-52">
+            {peak > 0 && equity > 0 ? (
+              <div className="w-full px-4">
+                <div className="mb-2 flex justify-between text-[12px]">
+                  <span>Peak {usd(peak)}</span>
+                  <span>Now {usd(equity)}</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-white/8">
+                  <div className={cn("h-full", vsPeak < 0 ? "bg-red/80" : "bg-green/80")} style={{ width: `${Math.min(100, Math.max(8, (equity / peak) * 100))}%` }} />
+                </div>
+                <p className="mt-3 text-center text-ink-faint">Robinhood posts a snapshot, not an intraday curve.</p>
+              </div>
+            ) : (
+              "No snapshot yet. Robby posts one through the API."
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="glass hud order-2 p-4 xl:col-start-2 xl:row-span-3 xl:row-start-1" aria-label="Your positions">
+        <div className="text-[17px] font-semibold text-ink">Positions</div>
+        {holdings.length === 0 ? (
+          <p className="mt-3 text-sm text-ink-faint">No holdings in this snapshot.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {holdings.map((holding) => (
+              <li key={`${holding.account}-${holding.ticker}`} className="flex items-center justify-between gap-3 rounded-xl px-1 py-1.5">
+                <span>
+                  <span className="block text-[15px] font-semibold text-ink">{holding.ticker}</span>
+                  <span className="block text-[12px] text-ink-dim">{accountLabel(holding.account)}</span>
+                </span>
+                <span className="text-[13px] font-semibold tabular-nums text-ink">{usd(holding.market_value_usd)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="glass hud order-3 p-4 xl:col-start-1">
+        <div className="label mb-3">Ask Robby</div>
+        <RobbyChat desk="advice" onProposed={onProposed} />
+      </div>
+      <div className="order-4 min-w-0 xl:col-start-1">{ideas}</div>
+    </div>
+  );
+}
+
+export function PaperAskRobby({ slot, onProposed }: { slot: AlpacaSlot; onProposed: () => void }) {
+  return (
+    <div className="glass hud p-4">
+      <div className="label mb-3">Ask Robby</div>
+      <RobbyChat desk="alpaca" slot={slot} onProposed={onProposed} />
+    </div>
+  );
+}
+
 export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; slot?: AlpacaSlot }) {
   const [state, setState] = useState<RobbyState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -469,19 +496,6 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
 
   return (
     <section className="space-y-4" aria-label="Robby">
-      {lane === "advice" && (
-        <div className="glass hud p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="label">Robby</div>
-              <p className="mt-2 text-sm text-ink-dim">
-                Advice for the MCP and Individual accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab.
-              </p>
-            </div>
-            <RobbyFigure dayPl={robinhoodDayTone(state)} status="Watching Robinhood" />
-          </div>
-        </div>
-      )}
       {error && <p className="text-sm text-red">{error}</p>}
       {banner && (
         <p className="text-sm text-amber" role="status">
@@ -493,54 +507,50 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
           That idea is no longer open. Review the list before approving.
         </p>
       )}
-      <div className={cn("grid gap-4", lane === "advice" && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]")}>
-        {lane === "paper" && (
-          <div className="glass hud p-4">
-            <div className="label mb-3">Ask Robby</div>
-            <RobbyChat
-              desk="alpaca"
-              slot={slot}
-              onProposed={() => {
-                load().catch(() => {});
-              }}
-            />
-          </div>
-        )}
-        <div className={cn("space-y-4", lane === "advice" && "order-2 lg:order-1")}>
-          {lane === "advice" &&
-            (state == null ? (
-              <div className="glass hud p-4">
-                <span className="label animate-pulse">Loading ideas…</span>
-              </div>
-            ) : (
-              <SnapshotCard snapshot={state.snapshot} />
-            ))}
-          <div className={cn("glass hud", collapsed ? "p-3" : "space-y-4 p-4")}>
-            {lane === "paper" ? (
-              <button
-                type="button"
-                className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
-                aria-expanded={ideasOpen}
-                aria-controls={panelId}
-                onClick={() => setPaperIdeasOpen(!ideasOpen)}
-              >
-                <ChevronDown className={cn("size-4 shrink-0 text-cyan transition-transform", ideasOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
-                <span className="label whitespace-nowrap">Paper ideas</span>
-                <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
-                {collapsed && (
-                  <span className="basis-full pl-6 font-mono text-[11px] leading-snug text-ink-dim sm:ml-auto sm:basis-auto sm:pl-0">
-                    {state == null ? "Loading…" : paperIdeaCountSummary(counts)}
-                  </span>
-                )}
-              </button>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="label">Advice</div>
-              </div>
+      {lane === "advice" ? (
+        <RobinhoodBook
+          state={state}
+          ideas={
+            <div className="glass hud space-y-4 p-4">
+              <div className="label">Advice</div>
+              {adviceOpen.length === 0 && <p className="text-sm text-ink-faint">No advice.</p>}
+              {adviceOpen.map((idea) => (
+                <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={onApprove} onReject={(next) => void reject(next)} />
+              ))}
+              {adviceEarlier.length > 0 && (
+                <div className="space-y-3 pt-2">
+                  <div className="label">Earlier</div>
+                  {adviceEarlier.map((idea) => (
+                    <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={() => {}} onReject={() => {}} />
+                  ))}
+                </div>
+              )}
+            </div>
+          }
+          onProposed={() => {
+            load().catch(() => {});
+          }}
+        />
+      ) : (
+        <div className={cn("glass hud", collapsed ? "p-3" : "space-y-4 p-4")}>
+          <button
+            type="button"
+            className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
+            aria-expanded={ideasOpen}
+            aria-controls={panelId}
+            onClick={() => setPaperIdeasOpen(!ideasOpen)}
+          >
+            <ChevronDown className={cn("size-4 shrink-0 text-cyan transition-transform", ideasOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
+            <span className="label whitespace-nowrap">Paper ideas</span>
+            <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
+            {collapsed && (
+              <span className="basis-full pl-6 font-mono text-[11px] leading-snug text-ink-dim sm:ml-auto sm:basis-auto sm:pl-0">
+                {state == null ? "Loading…" : paperIdeaCountSummary(counts)}
+              </span>
             )}
-            {lane === "paper" ? (
-              <AnimatePresence initial={false}>
-                {!collapsed && (
+          </button>
+          <AnimatePresence initial={false}>
+            {!collapsed && (
               <motion.div
                 id={panelId}
                 key="paper-ideas-body"
@@ -612,45 +622,10 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
                   </>
                 )}
               </motion.div>
-                )}
-              </AnimatePresence>
-            ) : (
-              <>
-                {adviceOpen.length === 0 && <p className="text-sm text-ink-faint">No advice.</p>}
-                {adviceOpen.map((idea) => (
-                  <IdeaCard
-                    key={idea.id}
-                    idea={idea}
-                    now={now}
-                    busy={busy}
-                    onApprove={onApprove}
-                    onReject={(next) => void reject(next)}
-                  />
-                ))}
-                {adviceEarlier.length > 0 && (
-                  <div className="space-y-3 pt-2">
-                    <div className="label">Earlier</div>
-                    {adviceEarlier.map((idea) => (
-                      <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} onApprove={() => {}} onReject={() => {}} />
-                    ))}
-                  </div>
-                )}
-              </>
             )}
-          </div>
+          </AnimatePresence>
         </div>
-        {lane === "advice" && (
-          <div className="glass hud order-1 p-4 lg:order-2">
-            <div className="label mb-3">Ask Robby</div>
-            <RobbyChat
-              desk="advice"
-              onProposed={() => {
-                load().catch(() => {});
-              }}
-            />
-          </div>
-        )}
-      </div>
+      )}
       <AnimatePresence>
         {confirming && (
           <ConfirmDialog

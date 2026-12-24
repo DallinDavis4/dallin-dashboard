@@ -1,5 +1,6 @@
 import { parseOcc } from "@/lib/robby/occ";
 import { formatExpiry } from "@/lib/robby/idea-display";
+import { groupStrategies, type HeldPosition } from "@/lib/robby/defined-risk";
 
 /** Chart ranges on the Trading page, shortest first. */
 export const RANGES = ["1D", "1W", "1M", "3M", "1Y", "ALL"] as const;
@@ -105,15 +106,19 @@ export const PILL_WORDS: Record<PillMode, string> = {
 };
 export const nextPill = (m: PillMode): PillMode => PILL_MODES[(PILL_MODES.indexOf(m) + 1) % PILL_MODES.length];
 
-/** Stocks, option market value, and cash, for the allocation ring. */
-export function allocationMix(
-  positions: { symbol: string; market_value: number }[],
-  cash: number,
-): { stocks: number; spreads: number; cash: number } {
+/**
+ * Stocks, option value, and cash for the allocation ring.
+ * Grouped multi-leg spreads contribute their net market value, not the sum of each leg's absolute value.
+ */
+export function allocationMix(positions: HeldPosition[], cash: number): { stocks: number; spreads: number; cash: number } {
+  const strategies = groupStrategies(positions);
+  const claimed = new Set(strategies.flatMap((group) => group.legs.map((leg) => leg.symbol.toUpperCase())));
   let stocks = 0;
   let spreads = 0;
+  for (const group of strategies) spreads += Math.max(0, group.market_value_usd);
   for (const position of positions) {
-    const value = Math.abs(position.market_value);
+    if (claimed.has(position.symbol.toUpperCase())) continue;
+    const value = Math.max(0, position.market_value);
     if (parseOcc(position.symbol)) spreads += value;
     else stocks += value;
   }
@@ -134,8 +139,25 @@ export function positionProgress(plpc: number): number {
   return Math.min(1, Math.max(0, 0.5 + plpc / 0.4));
 }
 
-/** Week P/L from the first point of a 1W history series to the live equity. */
+/**
+ * Drop history from before the latest funding reset. A reset is a one-step jump of at least
+ * $250 and 35%, such as a paper book moving from $2,000 to $1,000.
+ */
+export function afterLastReset(points: Point[]): Point[] {
+  if (points.length < 2) return points;
+  let start = 0;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1]?.v ?? 0;
+    const cur = points[i]?.v ?? 0;
+    if (prev <= 0) continue;
+    const jump = Math.abs(cur - prev);
+    if (jump >= 250 && jump / prev >= 0.35) start = i;
+  }
+  return points.slice(start);
+}
+
+/** Week P/L from the first post-reset point of a 1W history series to the live equity. */
 export function weekChange(points: Point[] | null, equity: number): { amount: number; pct: number } | null {
-  const base = points?.[0]?.v ?? null;
-  return changeFrom(base, equity);
+  const funded = afterLastReset(points ?? []);
+  return changeFrom(funded[0]?.v ?? null, equity);
 }

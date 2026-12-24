@@ -90,7 +90,6 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
             {section === null && <HeroDeck cards={state.cards} />}
             {section === "Trading" && (
               <div className="space-y-4 overflow-x-clip pb-16">
-                {account !== "alpaca" && <MarketLeads />}
                 <div className="space-y-4">
                 <GlassTabs
                   id="trading-account"
@@ -115,7 +114,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                   />
                 </div>
                 </div>
-                {account === "alpaca" && <MarketLeads />}
+                <MarketLeads />
               </div>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
