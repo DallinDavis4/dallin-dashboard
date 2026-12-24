@@ -1,5 +1,6 @@
 import "server-only";
 import { cleanTickers } from "@/lib/feeds/parse";
+import { getRobbyStore } from "@/lib/robby/store";
 import { getStore } from "@/lib/store";
 
 /**
@@ -20,4 +21,24 @@ export async function getWatchlist(): Promise<string[]> {
     console.error("[watchlist]", e);
   }
   return DEFAULT_WATCHLIST;
+}
+
+/** Tickers held in the Robinhood accounts on Robby's latest portfolio snapshot (stocks and funds; no crypto or cash). */
+export async function getRobinhoodHoldings(): Promise<string[]> {
+  try {
+    const snapshot = await getRobbyStore().latestSnapshot();
+    const tickers = (snapshot?.accounts ?? [])
+      .flatMap((a) => a.holdings)
+      .filter((h) => h.asset_class !== "crypto" && h.asset_class !== "cash")
+      .map((h) => h.ticker);
+    return cleanTickers(tickers);
+  } catch (e) {
+    console.error("[watchlist] robinhood holdings", e);
+    return [];
+  }
+}
+
+/** `?book=robinhood` asks for the Robinhood view: holdings from Robby's snapshot instead of an Alpaca book. */
+export function wantsRobinhood(req: Request): boolean {
+  return new URL(req.url).searchParams.get("book") === "robinhood";
 }
