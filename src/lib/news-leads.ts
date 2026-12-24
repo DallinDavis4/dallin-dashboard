@@ -1,5 +1,5 @@
-export type NewsLeadSource = "alpaca" | "alphavantage";
-export type NewsLeadKind = "news" | "lead";
+export type NewsLeadSource = "alpaca" | "alphavantage" | "rss" | "sec";
+export type NewsLeadKind = "news" | "lead" | "filing";
 export type SentimentTone = "bullish" | "bearish" | "neutral";
 
 export type AlpacaNewsInput = {
@@ -11,6 +11,25 @@ export type AlpacaNewsInput = {
   symbols?: string[];
   created_at?: string;
   holding?: boolean;
+  watchlist?: boolean;
+};
+
+export type MarketNewsInput = {
+  title: string;
+  url: string | null;
+  summary: string | null;
+  publishedAt: string | null;
+  publisher: string;
+};
+
+export type SecFilingInput = {
+  ticker: string;
+  form: string;
+  label: string;
+  filedAt: string;
+  url: string;
+  accession: string;
+  description: string | null;
 };
 
 export type AvNewsInput = {
@@ -40,6 +59,7 @@ export type NewsLeadItem = {
   sentiment: SentimentTone | null;
   symbols: string[];
   holding: boolean;
+  watchlist: boolean;
   leadLabel: string | null;
 };
 
@@ -90,7 +110,13 @@ export function mergeNewsLeads(input: {
   alpacaNews?: AlpacaNewsInput[] | null;
   avNews?: AvNewsInput[] | null;
   movers?: { topGainers?: MoverInput[]; topLosers?: MoverInput[]; mostActivelyTraded?: MoverInput[] } | null;
+  marketNews?: MarketNewsInput[] | null;
+  secFilings?: SecFilingInput[] | null;
+  holdings?: string[] | null;
+  watchlist?: string[] | null;
 }): NewsLeadItem[] {
+  const held = new Set((input.holdings ?? []).map((s) => s.toUpperCase()));
+  const watched = new Set((input.watchlist ?? []).map((s) => s.toUpperCase()));
   const leads: NewsLeadItem[] = [];
   const groups: [string, MoverInput[] | undefined][] = [
     ["Top gainer", input.movers?.topGainers],
@@ -111,7 +137,8 @@ export function mergeNewsLeads(input: {
         time: null,
         sentiment: moverSentiment(row.changePercent),
         symbols: [row.ticker],
-        holding: false,
+        holding: held.has(row.ticker.toUpperCase()),
+        watchlist: watched.has(row.ticker.toUpperCase()),
         leadLabel: label,
       });
     }
@@ -136,6 +163,7 @@ export function mergeNewsLeads(input: {
       sentiment: null,
       symbols: item.symbols ?? [],
       holding: Boolean(item.holding),
+      watchlist: Boolean(item.watchlist),
       leadLabel: null,
     });
   }
@@ -156,10 +184,79 @@ export function mergeNewsLeads(input: {
       sentiment: sentimentTone(item.overallSentimentLabel) ?? "neutral",
       symbols: [],
       holding: false,
+      watchlist: false,
+      leadLabel: null,
+    });
+  }
+
+  for (const item of input.marketNews ?? []) {
+    const key = headlineKey(item.title);
+    if (!item.title || seen.has(key)) continue;
+    seen.add(key);
+    news.push({
+      id: `rss-${item.url ?? item.title}`,
+      kind: "news",
+      headline: item.title,
+      summary: item.summary,
+      url: item.url,
+      source: "rss",
+      publisher: item.publisher,
+      time: item.publishedAt,
+      sentiment: null,
+      symbols: [],
+      holding: false,
+      watchlist: false,
+      leadLabel: null,
+    });
+  }
+
+  for (const item of input.secFilings ?? []) {
+    const ticker = item.ticker.toUpperCase();
+    news.push({
+      id: `sec-${item.accession}`,
+      kind: "filing",
+      headline: `${ticker} filed ${item.form === "4" ? "Form 4" : item.form}: ${item.label}`,
+      summary: item.description,
+      url: item.url,
+      source: "sec",
+      publisher: "SEC EDGAR",
+      time: item.filedAt,
+      sentiment: null,
+      symbols: [ticker],
+      holding: held.has(ticker),
+      watchlist: watched.has(ticker),
       leadLabel: null,
     });
   }
 
   news.sort((a, b) => feedTimeMs(b.time) - feedTimeMs(a.time));
   return [...leads, ...news];
+}
+
+export type NewsLeadFilter = "all" | "holdings" | "watchlist" | "bullish" | "bearish" | "filings";
+
+export const NEWS_LEAD_FILTERS: { id: NewsLeadFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "holdings", label: "Holdings" },
+  { id: "watchlist", label: "Watchlist" },
+  { id: "bullish", label: "Bullish" },
+  { id: "bearish", label: "Bearish" },
+  { id: "filings", label: "SEC filings" },
+];
+
+/** Bullish and bearish only match rows that carry a sentiment (Alpha Vantage news and movers). */
+export function filterNewsLeads(items: NewsLeadItem[], filter: NewsLeadFilter): NewsLeadItem[] {
+  switch (filter) {
+    case "holdings":
+      return items.filter((i) => i.holding);
+    case "watchlist":
+      return items.filter((i) => i.watchlist);
+    case "bullish":
+    case "bearish":
+      return items.filter((i) => i.sentiment === filter);
+    case "filings":
+      return items.filter((i) => i.kind === "filing");
+    default:
+      return items;
+  }
 }
