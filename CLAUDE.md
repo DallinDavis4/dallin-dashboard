@@ -19,6 +19,7 @@ A live, single-owner work dashboard. Next.js 16 App Router (Cache Components on:
 - Trading: Alpaca via `src/lib/alpaca.ts` (server only), routes under `/api/trading`, UI in `src/components/trading/`.
   Every order and cancel goes through `OrderConfirm` (a human tap); Jarvis can only stage them. Never add a path that
   sends an order without that tap, and never raise or bypass the per-order limit or the paper/live switch.
+- Trade research and ideas follow `TRADING_PLAYBOOK.md` (strategy rules, research discipline, backtest results).
 - Build crew (you, in GitHub Actions): `.github/workflows/build-crew.yml`, `src/lib/build-crew/`.
 
 ## Rules
