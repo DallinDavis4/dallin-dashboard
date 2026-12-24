@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/lib/robby/*.test.ts src/lib/alphavantage/*.test.ts src/lib/portfolio.test.ts src/lib/news-leads.test.ts",
+    "test": "tsx --test src/lib/robby/*.test.ts src/lib/alphavantage/*.test.ts src/lib/portfolio.test.ts src/lib/news-leads.test.ts src/lib/rss.test.ts",
     "agent:create": "node --env-file=.env.local scripts/create-agent.mjs",
     "typecheck": "tsc --noEmit"
   },

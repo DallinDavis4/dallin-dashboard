@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { feedTimeMs, mergeNewsLeads, moversAsOf, needsAlphaVantageNews, newestNewsMs, sentimentTone } from "./news-leads";
+import { feedTimeMs, mergeNewsLeads, moversAsOf, needsAlphaVantageNews, newestNewsMs, sentimentTone, sourceLabel } from "./news-leads";
 
 test("sentiment labels collapse to bullish, bearish, or neutral", () => {
   assert.equal(sentimentTone("Somewhat-Bullish"), "bullish");
@@ -82,4 +82,22 @@ test("moversAsOf reads Alpha Vantage's last_updated", () => {
   assert.equal(moversAsOf("2026-12-23 00:10:00 US/Eastern"), "Dec 23, 12:10 AM ET");
   assert.equal(moversAsOf(null), null);
   assert.equal(moversAsOf("yesterday"), null);
+});
+
+test("feed headlines merge with Alpaca, drop duplicates, and carry their publisher", () => {
+  const items = mergeNewsLeads({
+    alpacaNews: [{ id: "1", headline: "Fed holds rates steady", url: null, source: "Benzinga", created_at: "2026-12-24T15:00:00Z" }],
+    feedNews: [
+      { id: "mw-1", headline: "Fed Holds Rates Steady!", summary: null, url: "https://example.com/mw", publisher: "MarketWatch", time: "2026-12-24T15:05:00Z" },
+      { id: "cnbc-1", headline: "Oil slips before the holiday", summary: "Thin trading.", url: "https://example.com/c", publisher: "CNBC", time: "2026-12-24T16:00:00Z" },
+    ],
+  });
+  assert.deepEqual(
+    items.map((item) => item.headline),
+    ["Oil slips before the holiday", "Fed holds rates steady"],
+  );
+  const cnbc = items[0]!;
+  assert.equal(cnbc.source, "feed");
+  assert.equal(sourceLabel(cnbc), "CNBC");
+  assert.equal(sourceLabel(items[1]!), "Alpaca");
 });

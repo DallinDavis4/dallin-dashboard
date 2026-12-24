@@ -8,10 +8,12 @@ import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import {
   mergeNewsLeads,
   moversAsOf,
+  sourceLabel,
   needsAlphaVantageNews,
   newestNewsMs,
   type AlpacaNewsInput,
   type AvNewsInput,
+  type FeedNewsInput,
   type MoverInput,
   type NewsLeadItem,
   type SentimentTone,
@@ -28,6 +30,9 @@ type MoversBody = {
   mostActivelyTraded?: MoverInput[];
 };
 type AlpacaNewsBody = { error?: string; news?: AlpacaNewsInput[]; connected?: boolean };
+type FeedStatus = { id: string; name: string; ok: boolean; count: number; newest: string | null; error?: string };
+type FeedsBody = { error?: string; news?: FeedNewsInput[]; feeds?: FeedStatus[] };
+type SourceRow = { name: string; ok: boolean; count: number };
 
 function explainAv(error: string | undefined, status: number): string | null {
   if (!error && status < 400) return null;
@@ -65,8 +70,12 @@ function FeedRow({ item, now }: { item: NewsLeadItem; now: number | null }) {
   return (
     <li className="border-t border-white/10 pt-3 first:border-0 first:pt-0">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge className={item.source === "alpaca" ? "border-cyan/40 text-cyan" : "border-violet/40 text-violet"}>
-          {item.source === "alpaca" ? "Alpaca" : "Alpha Vantage"}
+        <Badge
+          className={
+            item.source === "alpaca" ? "border-cyan/40 text-cyan" : item.source === "feed" ? "border-white/25 text-ink" : "border-violet/40 text-violet"
+          }
+        >
+          {sourceLabel(item)}
         </Badge>
         {item.leadLabel ? <Badge className="border-amber/40 text-amber">{item.leadLabel}</Badge> : null}
         {item.sentiment ? <Badge className={sentimentClass(item.sentiment)}>{item.sentiment}</Badge> : null}
@@ -76,7 +85,7 @@ function FeedRow({ item, now }: { item: NewsLeadItem; now: number | null }) {
             {symbol}
           </span>
         ))}
-        <span className="label !text-[9px]">{[item.publisher, when].filter(Boolean).join(" · ")}</span>
+        <span className="label !text-[9px]">{[item.source === "feed" ? null : item.publisher, when].filter(Boolean).join(" · ")}</span>
       </div>
       <h3 className={cn("mt-1 text-sm text-ink", item.kind === "lead" && "font-mono tabular-nums")}>
         {item.url ? (
@@ -113,6 +122,7 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
   const [loading, setLoading] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [moversTime, setMoversTime] = useState<string | null>(null);
+  const [sources, setSources] = useState<SourceRow[]>([]);
   const lastLoad = useRef(0);
   const busy = useRef(false);
 
@@ -121,12 +131,16 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
     busy.current = true;
     setLoading(true);
     try {
-      const [alpaca, movers] = await Promise.all([
+      const [alpaca, feeds, movers] = await Promise.all([
         readJson<AlpacaNewsBody>(withAccountQuery("/api/trading/news", slot)),
+        readJson<FeedsBody>("/api/trading/news/feeds"),
         readJson<MoversBody>("/api/trading/alphavantage/movers"),
       ]);
       const alpacaNews = alpaca.status < 400 ? (alpaca.body.news ?? []) : [];
-      const avNews = needsAlphaVantageNews(alpacaNews.length) ? await readJson<AvNewsBody>("/api/trading/alphavantage/news") : null;
+      const feedNews = feeds.status < 400 ? (feeds.body.news ?? []) : [];
+      const avNews = needsAlphaVantageNews(alpacaNews.length + feedNews.length)
+        ? await readJson<AvNewsBody>("/api/trading/alphavantage/news")
+        : null;
       const avItems = avNews && avNews.status < 400 ? (avNews.body.items ?? []) : [];
       const moverPack =
         movers.status < 400
@@ -136,7 +150,12 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
               mostActivelyTraded: movers.body.mostActivelyTraded,
             }
           : null;
-      const merged = mergeNewsLeads({ alpacaNews, avNews: avItems, movers: moverPack });
+      const merged = mergeNewsLeads({ alpacaNews, feedNews, avNews: avItems, movers: moverPack });
+      const alpacaOk = alpaca.status < 400 && alpaca.body.connected !== false;
+      setSources([
+        { name: "Alpaca", ok: alpacaOk, count: alpacaNews.length },
+        ...(feeds.status < 400 ? (feeds.body.feeds ?? []) : []).map((f) => ({ name: f.name, ok: f.ok, count: f.count })),
+      ]);
       setItems(showHoldings ? merged : merged.map((item) => ({ ...item, holding: false })));
       setMoversTime(movers.status < 400 ? moversAsOf(movers.body.lastUpdated) : null);
       const avNote = explainAv(avNews?.body.error ?? movers.body.error, Math.max(avNews?.status ?? 0, movers.status));
@@ -201,7 +220,7 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
             <span className="block font-display text-[13px] font-semibold tracking-[0.22em] text-ink">NEWS &amp; LEADS</span>
             <span className="label mt-1 block !text-[9px]">
               {open
-                ? "Live Alpaca headlines · Alpha Vantage movers · checks every minute"
+                ? `Live headlines from ${sources.length || 5} sources · checks every minute`
                 : items
                   ? [`${headlineCount} headlines`, newest && now ? `newest ${ago(isoMs(newest), now)}` : null].filter(Boolean).join(" · ")
                   : "Loading…"}
@@ -232,6 +251,15 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
             </p>
           ) : moversTime ? (
             <p className="mt-2 text-[12px] text-ink-dim">Movers as of {moversTime}</p>
+          ) : null}
+          {sources.length > 0 ? (
+            <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-ink-faint" aria-label="News sources">
+              {sources.map((row) => (
+                <span key={row.name} className={row.ok ? undefined : "text-amber"} title={row.ok ? undefined : "Couldn't reach this source on the last check"}>
+                  {row.name} {row.ok ? row.count : "offline"}
+                </span>
+              ))}
+            </p>
           ) : null}
           {!items && !error ? <p className="label mt-3 animate-pulse">Loading news…</p> : null}
           {items && items.length === 0 ? <p className="mt-3 text-sm text-ink-faint">No headlines or leads in this window.</p> : null}

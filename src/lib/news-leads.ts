@@ -1,4 +1,4 @@
-export type NewsLeadSource = "alpaca" | "alphavantage";
+export type NewsLeadSource = "alpaca" | "alphavantage" | "feed";
 export type NewsLeadKind = "news" | "lead";
 export type SentimentTone = "bullish" | "bearish" | "neutral";
 
@@ -19,6 +19,16 @@ export type AvNewsInput = {
   source: string | null;
   timePublished: string | null;
   overallSentimentLabel: string | null;
+};
+
+/** A headline from a public news feed (see src/lib/news-feeds.ts). */
+export type FeedNewsInput = {
+  id: string;
+  headline: string;
+  summary: string | null;
+  url: string | null;
+  publisher: string;
+  time: string | null;
 };
 
 export type MoverInput = {
@@ -88,6 +98,7 @@ function moverSentiment(change: number | null): SentimentTone {
 /** Top movers as lead rows, then a single news list with duplicate headlines dropped. */
 export function mergeNewsLeads(input: {
   alpacaNews?: AlpacaNewsInput[] | null;
+  feedNews?: FeedNewsInput[] | null;
   avNews?: AvNewsInput[] | null;
   movers?: { topGainers?: MoverInput[]; topLosers?: MoverInput[]; mostActivelyTraded?: MoverInput[] } | null;
 }): NewsLeadItem[] {
@@ -140,6 +151,26 @@ export function mergeNewsLeads(input: {
     });
   }
 
+  for (const item of input.feedNews ?? []) {
+    const key = headlineKey(item.headline);
+    if (!item.headline || seen.has(key)) continue;
+    seen.add(key);
+    news.push({
+      id: `feed-${item.id}`,
+      kind: "news",
+      headline: item.headline,
+      summary: item.summary,
+      url: item.url,
+      source: "feed",
+      publisher: item.publisher,
+      time: item.time,
+      sentiment: null,
+      symbols: [],
+      holding: false,
+      leadLabel: null,
+    });
+  }
+
   for (const item of input.avNews ?? []) {
     const key = headlineKey(item.title);
     if (!item.title || seen.has(key)) continue;
@@ -174,9 +205,15 @@ export function newestNewsMs(items: NewsLeadItem[]): number {
   return newest;
 }
 
-/** Alpaca headlines are live and free, so Alpha Vantage news (25 calls a day, shared) is only a fallback. */
-export function needsAlphaVantageNews(alpacaHeadlines: number): boolean {
-  return alpacaHeadlines === 0;
+/** Alpaca and the public feeds are live and free, so Alpha Vantage news (25 calls a day, shared) is only a fallback. */
+export function needsAlphaVantageNews(liveHeadlines: number): boolean {
+  return liveHeadlines === 0;
+}
+
+/** The label on a headline: the publisher for feed items, otherwise the service it came through. */
+export function sourceLabel(item: Pick<NewsLeadItem, "source" | "publisher">): string {
+  if (item.source === "feed") return item.publisher ?? "News";
+  return item.source === "alpaca" ? "Alpaca" : "Alpha Vantage";
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
