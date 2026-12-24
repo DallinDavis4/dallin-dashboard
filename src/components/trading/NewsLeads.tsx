@@ -122,11 +122,11 @@ export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
       const [avNews, movers, alpaca, feeds] = await Promise.all([
         readJson<AvNewsBody>("/api/trading/alphavantage/news"),
         readJson<MoversBody>("/api/trading/alphavantage/movers"),
-        slot ? readJson<AlpacaNewsBody>(withAccountQuery("/api/trading/news", slot)) : Promise.resolve(null),
-        readJson<FeedsBody>(slot ? withAccountQuery("/api/trading/feeds", slot) : "/api/trading/feeds"),
+        readJson<AlpacaNewsBody>(slot ? withAccountQuery("/api/trading/news", slot) : "/api/trading/news?book=robinhood"),
+        readJson<FeedsBody>(slot ? withAccountQuery("/api/trading/feeds", slot) : "/api/trading/feeds?book=robinhood"),
       ]);
       const feedsOk = feeds.status < 400;
-      const alpacaNews = alpaca && alpaca.status < 400 ? (alpaca.body.news ?? []) : [];
+      const alpacaNews = alpaca.status < 400 ? (alpaca.body.news ?? []) : [];
       const avItems = avNews.status < 400 ? (avNews.body.items ?? []) : [];
       const moverPack =
         movers.status < 400
@@ -147,9 +147,9 @@ export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
           watchlist: feedsOk ? feeds.body.watchlist : null,
         }),
       );
-      setWatchlist((feedsOk ? feeds.body.watchlist : alpaca?.body.watchlist) ?? []);
+      setWatchlist((feedsOk ? feeds.body.watchlist : alpaca.body.watchlist) ?? []);
       const avNote = explainAv(avNews.body.error ?? movers.body.error, Math.max(avNews.status, movers.status));
-      const alpacaNote = alpaca && alpaca.status >= 400 ? (alpaca.body.error ?? "Alpaca news is unavailable right now.") : null;
+      const alpacaNote = alpaca.status >= 400 && alpaca.status !== 401 ? (alpaca.body.error ?? "Alpaca news is unavailable right now.") : null;
       const feedNotes = feedsOk
         ? [
             feeds.body.market?.error ?? null,
@@ -182,7 +182,7 @@ export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
         <div>
           <div className="font-display text-[13px] font-semibold tracking-[0.22em] text-ink">NEWS &amp; LEADS</div>
           <p className="label mt-1 !text-[9px]">
-            {slot ? "Alpaca · Alpha Vantage · MarketWatch · SEC filings" : "Alpha Vantage · MarketWatch · SEC filings"}
+            {slot ? "Alpaca book · news, sentiment, headlines, SEC filings" : "Robinhood holdings · news, sentiment, headlines, SEC filings"}
           </p>
         </div>
         <button type="button" onClick={() => void load()} className="text-ink-faint hover:text-ink" aria-label="Refresh news and leads">
