@@ -85,7 +85,7 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
   return (
     <section className="space-y-4" aria-label="Trading">
       {/* Desktop: Investing summary top-left, portfolio graph top-right, Positions and Ask Robby underneath. */}
-      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-stretch">
         <div ref={topRef} className={cn("order-1 min-w-0 scroll-mt-4", book && !held ? "contents" : "space-y-2 xl:col-span-2")}>
           {!data ? (
             <div className="glass hud space-y-3 p-4 text-sm text-ink-faint">

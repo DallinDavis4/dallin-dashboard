@@ -312,8 +312,8 @@ function RobinhoodBook({
     .sort((a, b) => b.market_value_usd - a.market_value_usd);
 
   return (
-    <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
-      <div className="glass hud order-1 min-w-0 p-3 sm:p-4">
+    <div className="grid gap-4 xl:grid-cols-2 xl:items-stretch">
+      <div className="glass hud order-1 h-full min-w-0 p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="label">Investing · Robinhood</div>
           <span className="text-[11px] text-violet">Advice only</span>
@@ -341,7 +341,7 @@ function RobinhoodBook({
           <AllocationRing stocks={stocks} spreads={0} cash={cash} />
         </div>
       </div>
-      <div className="glass hud order-2 min-w-0 p-3 sm:p-4">
+      <div className="glass hud order-2 h-full min-w-0 p-3 sm:p-4">
         <div className="label">Portfolio graph</div>
         <div className="mt-2 text-[13px] font-semibold tabular-nums text-ink-dim">
           {state?.snapshot ? `Snapshot ${new Date(state.snapshot.as_of).toLocaleString()}` : "No snapshot yet"}

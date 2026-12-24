@@ -251,7 +251,7 @@ export function PortfolioHero({
 
   return (
     <>
-      <TiltCard glow={glow} className="p-3 sm:p-4">
+      <TiltCard glow={glow} className="h-full p-3 sm:p-4">
         <div className="relative z-10">
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -285,7 +285,7 @@ export function PortfolioHero({
         </div>
       </TiltCard>
 
-      <div className="glass hud p-3 sm:p-4">
+      <div className="glass hud h-full p-3 sm:p-4">
         <div className="label">Portfolio graph</div>
         <div className={cn("mt-2 text-[15px] font-semibold tabular-nums", change ? tone(change.amount) : "text-ink-faint")}>
           {change ? `${signed(change.amount)} (${pctText(change.pct)})` : "—"}{" "}
