@@ -585,6 +585,7 @@ export type NewsItem = {
   symbols: string[];
   created_at: string;
   holding: boolean;
+  watchlist: boolean;
 };
 
 const stripHtml = (s: string) =>
@@ -617,20 +618,24 @@ type RawNews = {
   created_at?: string;
 };
 
-/** Today's stock news (Alpaca news feed, same keys): holdings first-class, plus the broader market. */
-export async function getNews(holdings: string[]): Promise<NewsItem[]> {
+/** Today's stock news (Alpaca news feed, same keys): holdings and the watchlist first-class, plus the broader market. */
+export async function getNews(holdings: string[], watchlist: string[] = []): Promise<NewsItem[]> {
   const held = new Set(holdings.map((s) => s.toUpperCase()));
+  const watched = new Set(watchlist.map((s) => s.toUpperCase()).filter((s) => !held.has(s)));
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
   const q = (extra: string) => `/v1beta1/news?sort=desc&include_content=true&start=${encodeURIComponent(since)}&${extra}`;
-  const [mine, market] = await Promise.all([
-    held.size
-      ? call<{ news?: RawNews[] }>(dataBase(), q(`limit=30&symbols=${encodeURIComponent([...held].slice(0, 50).join(","))}`))
-      : Promise.resolve({ news: [] as RawNews[] }),
+  const forSymbols = (set: Set<string>) =>
+    set.size
+      ? call<{ news?: RawNews[] }>(dataBase(), q(`limit=30&symbols=${encodeURIComponent([...set].slice(0, 50).join(","))}`))
+      : Promise.resolve({ news: [] as RawNews[] });
+  const [mine, watching, market] = await Promise.all([
+    forSymbols(held),
+    forSymbols(watched),
     call<{ news?: RawNews[] }>(dataBase(), q("limit=40")),
   ]);
   const seen = new Set<string>();
   const items: NewsItem[] = [];
-  for (const n of [...(mine.news ?? []), ...(market.news ?? [])]) {
+  for (const n of [...(mine.news ?? []), ...(watching.news ?? []), ...(market.news ?? [])]) {
     const id = String(n.id);
     if (seen.has(id) || !n.headline) continue;
     seen.add(id);
@@ -652,7 +657,8 @@ export async function getNews(holdings: string[]): Promise<NewsItem[]> {
       symbols,
       created_at: n.created_at ?? "",
       holding: symbols.some((s) => held.has(s.toUpperCase())),
+      watchlist: symbols.some((s) => watched.has(s.toUpperCase())),
     });
   }
-  return items.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50);
+  return items.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 70);
 }
