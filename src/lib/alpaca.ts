@@ -128,6 +128,7 @@ export type Position = {
   unrealized_plpc: number;
   day_pl: number;
   asset_class: string | null;
+  name: string | null;
 };
 export type Order = {
   id: string;
@@ -181,6 +182,7 @@ export async function getPositions(): Promise<Position[]> {
     unrealized_plpc: num(p.unrealized_plpc) ?? 0,
     day_pl: num(p.unrealized_intraday_pl) ?? 0,
     asset_class: p.asset_class ?? null,
+    name: p.name ?? null,
   }));
 }
 

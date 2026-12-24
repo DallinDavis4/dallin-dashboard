@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { robbyAccountForSlot, SLOT_LABEL, type AlpacaSlot } from "@/lib/alpaca-accounts";
+import { defaultPositionTab, positionTab, type PositionTab } from "@/lib/portfolio";
 import { accountLabel, isAlpacaPaperAccount } from "@/lib/robby/accounts";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import {
@@ -25,6 +26,7 @@ import { usd } from "@/lib/robby/format";
 import type { RobbyIdea, RobbyState } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
 import { AllocationRing } from "./AllocationRing";
+import { PositionTabs } from "./PositionTabs";
 import { getPaperIdeasOpen, getPaperIdeasOpenServer, setPaperIdeasOpen, subscribePaperIdeasOpen } from "./paperIdeasOpen";
 import { Odometer } from "./Odometer";
 import { RobbyFigure } from "./RobbyFigure";
@@ -350,6 +352,22 @@ function RobinhoodBook({
   const holdings = accounts
     .flatMap((account) => account.holdings.map((holding) => ({ ...holding, account: account.account })))
     .sort((a, b) => b.market_value_usd - a.market_value_usd);
+  const [picked, setPicked] = useState<PositionTab | null>(null);
+  const grouped = {
+    stocks: holdings.filter((holding) => positionTab({ symbol: holding.ticker, asset_class: holding.asset_class }) === "stocks"),
+    options: holdings.filter((holding) => positionTab({ symbol: holding.ticker, asset_class: holding.asset_class }) === "options"),
+    etfs: holdings.filter((holding) => positionTab({ symbol: holding.ticker, asset_class: holding.asset_class }) === "etfs"),
+    crypto: holdings.filter((holding) => positionTab({ symbol: holding.ticker, asset_class: holding.asset_class }) === "crypto"),
+  };
+  const counts = {
+    stocks: grouped.stocks.length,
+    options: grouped.options.length,
+    etfs: grouped.etfs.length,
+    crypto: grouped.crypto.length,
+  };
+  const tab = picked ?? defaultPositionTab(counts);
+  const shown = grouped[tab];
+  const emptyTab = { stocks: "No stocks.", options: "No options.", etfs: "No ETFs.", crypto: "No crypto." }[tab];
 
   return (
     <div className="grid gap-4 xl:grid-cols-2 xl:items-stretch">
@@ -383,11 +401,12 @@ function RobinhoodBook({
       </div>
       <div className="glass hud order-2 h-full min-w-0 p-4" aria-label="Your positions">
         <div className="text-[17px] font-semibold text-ink">Positions</div>
-        {holdings.length === 0 ? (
-          <p className="mt-3 text-sm text-ink-faint">No holdings in this snapshot.</p>
+        <PositionTabs id="robinhood-positions" value={tab} counts={counts} onChange={setPicked} />
+        {shown.length === 0 ? (
+          <p className="mt-3 text-sm text-ink-faint">{holdings.length === 0 ? "No holdings in this snapshot." : emptyTab}</p>
         ) : (
           <ul className="mt-3 space-y-2">
-            {holdings.map((holding) => (
+            {shown.map((holding) => (
               <li key={`${holding.account}-${holding.ticker}`} className="flex items-center justify-between gap-3 rounded-xl px-1 py-1.5">
                 <span>
                   <span className="block text-[15px] font-semibold text-ink">{holding.ticker}</span>

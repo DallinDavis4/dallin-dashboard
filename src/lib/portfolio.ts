@@ -1,5 +1,6 @@
 import { parseOcc } from "@/lib/robby/occ";
 import { formatExpiry } from "@/lib/robby/idea-display";
+import { isCryptoTicker } from "@/lib/robby/instrument";
 import { groupStrategies, type HeldPosition } from "@/lib/robby/defined-risk";
 
 /** Chart ranges on the Trading page, shortest first. */
@@ -185,4 +186,88 @@ export function afterLastReset(points: Point[], equity?: number): Point[] {
 export function weekChange(points: Point[] | null, equity: number): { amount: number; pct: number } | null {
   const funded = afterLastReset(points ?? [], equity);
   return changeFrom(funded[0]?.v ?? null, equity);
+}
+
+/** Position list tabs, in the order shown on Trading. */
+export const POSITION_TABS = ["stocks", "options", "etfs", "crypto"] as const;
+export type PositionTab = (typeof POSITION_TABS)[number];
+export const POSITION_TAB_LABEL: Record<PositionTab, string> = {
+  stocks: "Stocks",
+  options: "Options",
+  etfs: "ETFs",
+  crypto: "Crypto",
+};
+
+const KNOWN_ETFS = new Set([
+  "VOO",
+  "SCHD",
+  "QQQM",
+  "QQQ",
+  "SPY",
+  "RSP",
+  "VYM",
+  "VXUS",
+  "SGOV",
+  "BND",
+  "IWM",
+  "TQQQ",
+  "DIA",
+  "VTI",
+  "IVV",
+  "XLK",
+  "XLF",
+  "XLE",
+  "XLV",
+  "XLI",
+  "ARKK",
+  "TLT",
+  "GLD",
+  "SLV",
+  "HYG",
+  "LQD",
+  "JEPI",
+  "JEPQ",
+  "VIG",
+  "VB",
+  "VO",
+  "VEA",
+  "VWO",
+]);
+
+const FUND_CLASSES = new Set(["etf", "us_etf", "stock_fund", "dividend_fund", "bond"]);
+
+export type PositionKindInput = {
+  symbol: string;
+  asset_class?: string | null;
+  name?: string | null;
+};
+
+function cryptoSymbol(symbol: string): boolean {
+  const value = symbol.trim().toUpperCase();
+  if (value.includes("/USD") || value.endsWith("/USD")) return true;
+  if (/^(BTC|ETH|SOL)USD$/.test(value)) return true;
+  return isCryptoTicker(value);
+}
+
+function etfHint(value: string | null | undefined): boolean {
+  const text = (value ?? "").toLowerCase();
+  if (!text) return false;
+  if (FUND_CLASSES.has(text) || text.includes("etf")) return true;
+  return /\betfs?\b/.test(text) || text.includes("exchange traded") || text.includes("exchange-traded");
+}
+
+/** Classify one holding into Stocks, Options, ETFs, or Crypto. */
+export function positionTab(input: PositionKindInput): PositionTab {
+  const symbol = input.symbol.trim().toUpperCase();
+  const klass = (input.asset_class ?? "").toLowerCase();
+  if (parseOcc(symbol) || klass === "us_option" || klass === "option") return "options";
+  if (klass === "crypto" || cryptoSymbol(symbol)) return "crypto";
+  if (KNOWN_ETFS.has(symbol) || etfHint(input.asset_class) || etfHint(input.name)) return "etfs";
+  return "stocks";
+}
+
+/** Prefer Stocks, otherwise the first tab that still has rows. */
+export function defaultPositionTab(counts: Record<PositionTab, number>): PositionTab {
+  if (counts.stocks > 0) return "stocks";
+  return POSITION_TABS.find((tab) => counts[tab] > 0) ?? "stocks";
 }

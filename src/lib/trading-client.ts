@@ -47,6 +47,8 @@ export type PositionRow = {
   unrealized_pl: number;
   unrealized_plpc: number;
   day_pl: number;
+  asset_class?: string | null;
+  name?: string | null;
 };
 export type TradingState =
   | { connected: false; mode: "paper" | "live"; max_order_usd: number; paper_account?: AlpacaSlot; message?: string }
