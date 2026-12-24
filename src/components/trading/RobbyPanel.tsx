@@ -401,7 +401,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
         <div className="label">{lane === "paper" ? "Paper book" : "Robby"}</div>
         <p className="mt-2 text-sm text-ink-dim">
           {lane === "paper"
-            ? `Stocks, crypto, and options for the Alpaca ${SLOT_LABEL[slot]} paper account. Nothing is sent until you tap confirm.`
+            ? `Stocks, crypto, and options for the Alpaca ${SLOT_LABEL[slot]} paper account. Ask Robby about this book here. Nothing is sent until you tap confirm.`
             : "Advice for the MCP and Individual accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab."}
         </p>
       </div>
@@ -417,6 +417,18 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
         </p>
       )}
       <div className={cn("grid gap-4", lane === "advice" && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]")}>
+        {lane === "paper" && (
+          <div className="glass hud p-4">
+            <div className="label mb-3">Ask Robby</div>
+            <RobbyChat
+              desk="alpaca"
+              slot={slot}
+              onProposed={() => {
+                load().catch(() => {});
+              }}
+            />
+          </div>
+        )}
         <div className={cn("space-y-4", lane === "advice" && "order-2 lg:order-1")}>
           {lane === "advice" &&
             (state == null ? (
@@ -466,20 +478,17 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
             )}
           </div>
         </div>
-        <div className={cn("glass hud p-4", lane === "advice" && "order-1 lg:order-2")}>
-          {lane === "advice" ? (
-            <>
-              <div className="label mb-3">Chat</div>
-              <RobbyChat
-                onProposed={() => {
-                  load().catch(() => {});
-                }}
-              />
-            </>
-          ) : (
-            <p className="text-sm text-ink-dim">Confirm a paper idea here. Chat stays on the Robinhood tab.</p>
-          )}
-        </div>
+        {lane === "advice" && (
+          <div className="glass hud p-4 order-1 lg:order-2">
+            <div className="label mb-3">Ask Robby</div>
+            <RobbyChat
+              desk="advice"
+              onProposed={() => {
+                load().catch(() => {});
+              }}
+            />
+          </div>
+        )}
       </div>
       <AnimatePresence>
         {confirming && (

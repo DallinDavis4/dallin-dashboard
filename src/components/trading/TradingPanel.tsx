@@ -82,8 +82,8 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
 
   return (
     <section className="space-y-4" aria-label="Trading">
-      {/* Below xl the blocks stack: chart and positions, then Paper Ideas, then the rest.
-          From xl up they form two columns: the book on the left, Paper Ideas on the right. */}
+      {/* Below xl the blocks stack: chart and positions, then Ask Robby and Paper Ideas, then the rest.
+          From xl up they form two columns: the book on the left, Ask Robby and Paper Ideas on the right. */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-start">
         <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
           <div

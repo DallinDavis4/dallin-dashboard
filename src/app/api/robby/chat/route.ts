@@ -10,7 +10,9 @@ import { z } from "zod";
 import { RobbyError } from "@/lib/robby/errors";
 import { readJson, requireOwnerRead, requireOwnerWrite, robbyFailure, robbyJson } from "@/lib/robby/http";
 import { chatErrorMessage, modelHistory } from "@/lib/robby/history";
-import { proposeIdeaTool } from "@/lib/robby/chat-tools";
+import { loadAlpacaChatContext } from "@/lib/robby/chat-book";
+import { parseChatDesk } from "@/lib/robby/chat-context";
+import { proposeIdeaToolFor } from "@/lib/robby/chat-tools";
 import { gatewayConfigured, portfolioContext, robbyInstructions, robbyModel } from "@/lib/robby/prompt";
 import { formatIssues } from "@/lib/robby/schema";
 import { addChat, listChat, loadState } from "@/lib/robby/service";
@@ -26,6 +28,8 @@ const chatRequestSchema = z
         parts: z.array(z.object({ type: z.string(), text: z.string().optional() }).passthrough()).min(1).max(40),
       })
       .passthrough(),
+    desk: z.enum(["advice", "alpaca"]).optional(),
+    account: z.enum(["100k", "1k"]).optional(),
   })
   .passthrough();
 
@@ -71,6 +75,8 @@ export async function POST(req: Request) {
       .join("\n")
       .trim();
     if (!text || text.length > 4000) throw new RobbyError("message must be 1 to 4000 characters", 400);
+    const desk = parseChatDesk(parsed.data);
+    if (!desk.ok) throw new RobbyError(desk.error, 400);
 
     let model: string;
     try {
@@ -81,15 +87,17 @@ export async function POST(req: Request) {
 
     await addChat(who.key, { id: message.id, role: "user", body: text, kind: "chat", created_at: new Date().toISOString() });
     const [history, state] = await Promise.all([listChat(who.key), loadState()]);
+    const context =
+      desk.value.desk === "alpaca" ? await loadAlpacaChatContext(desk.value, state.ideas) : portfolioContext(state.ideas, state.snapshot);
 
     const result = streamText({
       model,
-      instructions: robbyInstructions(portfolioContext(state.ideas, state.snapshot)),
+      instructions: robbyInstructions(context, desk.value),
       messages: modelHistory(history),
       maxOutputTokens: 1500,
       stopWhen: isStepCount(4),
       tools: {
-        proposeIdea: proposeIdeaTool,
+        proposeIdea: proposeIdeaToolFor(desk.value),
       },
     });
 
