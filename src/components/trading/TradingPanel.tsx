@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 import {
   fetchTrading,
@@ -18,6 +18,7 @@ import { groupStrategies } from "@/lib/robby/defined-risk";
 import { cn } from "@/lib/utils";
 import { MarketChart } from "./MarketChart";
 import { NewsFeed } from "./NewsFeed";
+import { getPaperIdeasOpen, getPaperIdeasOpenServer, subscribePaperIdeasOpen } from "./paperIdeasOpen";
 import { HoldingDetail, HoldingsList, PortfolioHero, signed, tone } from "./PortfolioView";
 
 const field =
@@ -51,6 +52,7 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
+  const ideasOpen = useSyncExternalStore(subscribePaperIdeasOpen, getPaperIdeasOpen, getPaperIdeasOpenServer);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,9 +85,15 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
   return (
     <section className="space-y-4" aria-label="Trading">
       {/* Below xl the blocks stack: chart and positions, then Paper Ideas, then the rest.
-          From xl up they form two columns: the book on the left, Paper Ideas on the right. */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-start">
-        <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+          From xl up they form two columns: the book on the left, Paper Ideas on the right.
+          Collapsed Paper Ideas drop to a slim bar so the chart and positions can use the full width. */}
+      <div
+        className={cn(
+          "grid gap-4 xl:items-start",
+          aside && ideasOpen && "xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]",
+        )}
+      >
+        <div className={cn("contents", ideasOpen && "xl:flex xl:min-w-0 xl:flex-col xl:gap-4")}>
           <div
             className={cn(
               "order-1 grid min-w-0 items-start gap-4 xl:order-none",
@@ -150,7 +158,7 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
         </div>
 
         {aside ? (
-          <aside aria-label="Paper ideas" className="order-2 min-w-0 xl:order-none">
+          <aside aria-label="Paper ideas" className={cn("order-2 min-w-0", ideasOpen && "xl:order-none")}>
             {aside}
           </aside>
         ) : null}
