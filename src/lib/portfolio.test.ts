@@ -11,6 +11,9 @@ test("history drops empty slots and the unfunded zero start", () => {
   );
   assert.equal(pts[0].t, new Date(3000).toISOString());
   assert.deepEqual(historyPoints({}), []);
+  const live = historyPoints({ timestamp: [1, 2], equity: ["2000.00", "934.93"] });
+  assert.equal(live[0]?.v, 2000);
+  assert.equal(live[1]?.v, 934.93);
 });
 
 test("change is measured from the base", () => {
@@ -112,4 +115,36 @@ test("week P/L starts after a paper-book reset instead of the old funded balance
   assert.ok(week);
   assert.equal(Math.round(week.amount * 10) / 10, -61.7);
   assert.equal(Math.round(week.pct * 10000) / 10000, -0.0617);
+});
+
+test("live $1k history that steps down from $2000 rebases Week P/L to the current book", () => {
+  const points = [
+    { t: "2026-12-17T15:00:00.000Z", v: 2000 },
+    { t: "2026-12-18T15:00:00.000Z", v: 1680 },
+    { t: "2026-12-19T15:00:00.000Z", v: 1310 },
+    { t: "2026-12-22T15:00:00.000Z", v: 1009.03 },
+    { t: "2026-12-24T15:00:00.000Z", v: 934.93 },
+  ];
+  const week = weekChange(points, 934.93);
+  assert.ok(week);
+  assert.equal(Math.round(week.amount * 100) / 100, -74.1);
+});
+
+test("live short legs with negative market value net inside each spread", () => {
+  const mix = allocationMix(
+    [
+      held({ symbol: "VST", market_value: 40, qty: 1 }),
+      held({ symbol: "NVDA", market_value: 42, qty: 1 }),
+      held({ symbol: "HNGE", market_value: 20, qty: 1 }),
+      held({ symbol: "ORCL", market_value: 19.5, qty: 1 }),
+      held({ symbol: "AAPL270219C00155000", market_value: 510, qty: 2, side: "long" }),
+      held({ symbol: "AAPL270219C00160000", market_value: -390, qty: -2, side: "short" }),
+      held({ symbol: "NVDA270219C00120000", market_value: 300, qty: 1, side: "long" }),
+      held({ symbol: "NVDA270219C00130000", market_value: -210, qty: -1, side: "short" }),
+    ],
+    37.4,
+  );
+  assert.equal(mix.stocks, 121.5);
+  assert.equal(mix.spreads, 210);
+  assert.equal(mix.cash, 37.4);
 });

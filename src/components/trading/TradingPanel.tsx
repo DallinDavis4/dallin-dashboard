@@ -84,9 +84,9 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
 
   return (
     <section className="space-y-4" aria-label="Trading">
-      {/* Desktop: Investing KPIs + chart + Ask Robby on the left, Positions and Paper Ideas on the right. */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-start">
-        <div ref={topRef} className="order-1 min-w-0 scroll-mt-4 space-y-2 xl:col-start-1">
+      {/* Desktop: Investing summary top-left, portfolio graph top-right, Positions and Ask Robby underneath. */}
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+        <div ref={topRef} className={cn("order-1 min-w-0 scroll-mt-4", book && !held ? "contents" : "space-y-2 xl:col-span-2")}>
           {!data ? (
             <div className="glass hud space-y-3 p-4 text-sm text-ink-faint">
               <RobbyFigure dayPl={null} status="Linking" compact />
@@ -117,11 +117,11 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
               onRefresh={() => void load()}
             />
           )}
-          {book?.account.trading_blocked && <p className="text-sm text-red">Alpaca has blocked trading on this account.</p>}
-          {book && error && <p className="text-sm text-red">{error}</p>}
+          {book?.account.trading_blocked && <p className="text-sm text-red xl:col-span-2">Alpaca has blocked trading on this account.</p>}
+          {book && error && <p className="text-sm text-red xl:col-span-2">{error}</p>}
         </div>
 
-        <div className="order-2 min-w-0 space-y-4 xl:col-start-2 xl:row-span-3 xl:row-start-1">
+        <div className="order-2 min-w-0">
           {book && (
             <HoldingsList
               positions={book.positions}
@@ -132,15 +132,15 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
               }}
             />
           )}
+        </div>
+
+        <div className="order-3 min-w-0 space-y-4">
+          <PaperAskRobby slot={slot} onProposed={() => {}} />
           {aside ? <aside aria-label="Paper ideas">{aside}</aside> : null}
         </div>
 
-        <div className="order-3 min-w-0 xl:col-start-1">
-          <PaperAskRobby slot={slot} onProposed={() => {}} />
-        </div>
-
         {book && (
-          <div className="order-4 min-w-0 space-y-4 xl:col-start-1">
+          <div className="order-4 min-w-0 space-y-4 xl:col-span-2">
             <OrderTicket maxUsd={book.max_order_usd} slot={slot} />
             <StrategyList positions={book.positions} />
             <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={book.mode} slot={slot} />

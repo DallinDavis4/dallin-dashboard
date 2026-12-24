@@ -41,15 +41,24 @@ export type Point = { t: string; v: number };
  * Turns Alpaca's parallel arrays into points. Drops empty slots and the zero balance an account
  * shows before it was funded, so "All time" starts at the first real value.
  */
-export function historyPoints(raw: { timestamp?: number[] | null; equity?: (number | null)[] | null }): Point[] {
+function historyEquity(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+export function historyPoints(raw: { timestamp?: number[] | null; equity?: (number | string | null)[] | null }): Point[] {
   const ts = raw.timestamp ?? [];
   const eq = raw.equity ?? [];
   const out: Point[] = [];
   for (let i = 0; i < ts.length; i++) {
-    const v = eq[i];
-    if (v === null || v === undefined || !Number.isFinite(v)) continue;
+    const v = historyEquity(eq[i]);
+    if (v === null) continue;
     if (out.length === 0 && v === 0) continue;
-    out.push({ t: new Date(ts[i] * 1000).toISOString(), v });
+    out.push({ t: new Date(ts[i]! * 1000).toISOString(), v });
   }
   return out;
 }
@@ -115,13 +124,20 @@ export function allocationMix(positions: HeldPosition[], cash: number): { stocks
   const claimed = new Set(strategies.flatMap((group) => group.legs.map((leg) => leg.symbol.toUpperCase())));
   let stocks = 0;
   let spreads = 0;
-  for (const group of strategies) spreads += Math.max(0, group.market_value_usd);
+  for (const group of strategies) spreads += Math.abs(group.market_value_usd);
+  const leftoverOptions = new Map<string, number>();
   for (const position of positions) {
     if (claimed.has(position.symbol.toUpperCase())) continue;
-    const value = Math.max(0, position.market_value);
-    if (parseOcc(position.symbol)) spreads += value;
-    else stocks += value;
+    const occ = parseOcc(position.symbol);
+    if (occ) {
+      const key = `${occ.underlying}:${occ.expiration}`;
+      leftoverOptions.set(key, (leftoverOptions.get(key) ?? 0) + position.market_value);
+    } else {
+      stocks += Math.max(0, position.market_value);
+    }
   }
+  // Live Alpaca shorts arrive with a negative market_value. Net the remaining legs, then take the absolute spread value.
+  for (const net of leftoverOptions.values()) spreads += Math.abs(net);
   return { stocks, spreads, cash: Math.max(0, cash) };
 }
 
@@ -143,7 +159,7 @@ export function positionProgress(plpc: number): number {
  * Drop history from before the latest funding reset. A reset is a one-step jump of at least
  * $250 and 35%, such as a paper book moving from $2,000 to $1,000.
  */
-export function afterLastReset(points: Point[]): Point[] {
+export function afterLastReset(points: Point[], equity?: number): Point[] {
   if (points.length < 2) return points;
   let start = 0;
   for (let i = 1; i < points.length; i++) {
@@ -153,11 +169,20 @@ export function afterLastReset(points: Point[]): Point[] {
     const jump = Math.abs(cur - prev);
     if (jump >= 250 && jump / prev >= 0.35) start = i;
   }
+  // Live Alpaca history can step down from a prior funding level across several bars, so also
+  // rebase when the series opens far from the current account equity.
+  if (equity && equity > 0) {
+    const opened = points[start]?.v ?? 0;
+    if (opened > 0 && Math.abs(opened - equity) / equity > 0.45) {
+      const entered = points.findIndex((point, index) => index >= start && Math.abs(point.v - equity) / equity <= 0.35);
+      if (entered > start) start = entered;
+    }
+  }
   return points.slice(start);
 }
 
 /** Week P/L from the first post-reset point of a 1W history series to the live equity. */
 export function weekChange(points: Point[] | null, equity: number): { amount: number; pct: number } | null {
-  const funded = afterLastReset(points ?? []);
+  const funded = afterLastReset(points ?? [], equity);
   return changeFrom(funded[0]?.v ?? null, equity);
 }

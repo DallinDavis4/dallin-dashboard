@@ -312,57 +312,58 @@ function RobinhoodBook({
     .sort((a, b) => b.market_value_usd - a.market_value_usd);
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] xl:items-start">
-      <div className="order-1 min-w-0 xl:col-start-1">
-        <div className="glass hud p-3 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="label">Investing · Robinhood</div>
-            <span className="text-[11px] text-violet">Advice only</span>
+    <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+      <div className="glass hud order-1 min-w-0 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="label">Investing · Robinhood</div>
+          <span className="text-[11px] text-violet">Advice only</span>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+            <div className="label !text-[9px]">Equity</div>
+            <Odometer text={usd(equity)} className="mt-1 text-[15px] font-semibold text-ink" />
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
-              <div className="label !text-[9px]">Equity</div>
-              <Odometer text={usd(equity)} className="mt-1 text-[15px] font-semibold text-ink" />
-            </div>
-            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
-              <div className="label !text-[9px]">Vs peak</div>
-              <Odometer text={`${vsPeak >= 0 ? "+" : "−"}${usd(Math.abs(vsPeak))}`} className={cn("mt-1 text-[15px] font-semibold", vsPeak < 0 ? "text-red" : "text-green")} />
-            </div>
-            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
-              <div className="label !text-[9px]">Cash</div>
-              <Odometer text={usd(cash)} className="mt-1 text-[15px] font-semibold text-ink" />
-            </div>
-            <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
-              <div className="label !text-[9px]">Accounts</div>
-              <div className="mt-1 text-[15px] font-semibold tabular-nums text-ink">{accounts.length || "—"}</div>
-            </div>
+          <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+            <div className="label !text-[9px]">Vs peak</div>
+            <Odometer text={`${vsPeak >= 0 ? "+" : "−"}${usd(Math.abs(vsPeak))}`} className={cn("mt-1 text-[15px] font-semibold", vsPeak < 0 ? "text-red" : "text-green")} />
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <RobbyFigure dayPl={robinhoodDayTone(state)} status="Watching Robinhood" compact />
-            <AllocationRing stocks={stocks} spreads={0} cash={cash} />
+          <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+            <div className="label !text-[9px]">Cash</div>
+            <Odometer text={usd(cash)} className="mt-1 text-[15px] font-semibold text-ink" />
           </div>
-          <div className="mt-2 text-[13px] font-semibold tabular-nums text-ink-dim">
-            {state?.snapshot ? `Snapshot ${new Date(state.snapshot.as_of).toLocaleString()}` : "No snapshot yet"}
-          </div>
-          <div className="mt-2 grid h-40 place-items-center rounded-2xl border border-white/8 bg-black/20 text-sm text-ink-dim sm:h-52">
-            {peak > 0 && equity > 0 ? (
-              <div className="w-full px-4">
-                <div className="mb-2 flex justify-between text-[12px]">
-                  <span>Peak {usd(peak)}</span>
-                  <span>Now {usd(equity)}</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-white/8">
-                  <div className={cn("h-full", vsPeak < 0 ? "bg-red/80" : "bg-green/80")} style={{ width: `${Math.min(100, Math.max(8, (equity / peak) * 100))}%` }} />
-                </div>
-                <p className="mt-3 text-center text-ink-faint">Robinhood posts a snapshot, not an intraday curve.</p>
-              </div>
-            ) : (
-              "No snapshot yet. Robby posts one through the API."
-            )}
+          <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+            <div className="label !text-[9px]">Accounts</div>
+            <div className="mt-1 text-[15px] font-semibold tabular-nums text-ink">{accounts.length || "—"}</div>
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <RobbyFigure dayPl={robinhoodDayTone(state)} status="Watching Robinhood" compact />
+          <AllocationRing stocks={stocks} spreads={0} cash={cash} />
+        </div>
       </div>
-      <div className="glass hud order-2 p-4 xl:col-start-2 xl:row-span-3 xl:row-start-1" aria-label="Your positions">
+      <div className="glass hud order-2 min-w-0 p-3 sm:p-4">
+        <div className="label">Portfolio graph</div>
+        <div className="mt-2 text-[13px] font-semibold tabular-nums text-ink-dim">
+          {state?.snapshot ? `Snapshot ${new Date(state.snapshot.as_of).toLocaleString()}` : "No snapshot yet"}
+        </div>
+        <div className="mt-2 grid h-40 place-items-center rounded-2xl border border-white/8 bg-black/20 text-sm text-ink-dim sm:h-52">
+          {peak > 0 && equity > 0 ? (
+            <div className="w-full px-4">
+              <div className="mb-2 flex justify-between text-[12px]">
+                <span>Peak {usd(peak)}</span>
+                <span>Now {usd(equity)}</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-white/8">
+                <div className={cn("h-full", vsPeak < 0 ? "bg-red/80" : "bg-green/80")} style={{ width: `${Math.min(100, Math.max(8, (equity / peak) * 100))}%` }} />
+              </div>
+              <p className="mt-3 text-center text-ink-faint">Robinhood posts a snapshot, not an intraday curve.</p>
+            </div>
+          ) : (
+            "No snapshot yet. Robby posts one through the API."
+          )}
+        </div>
+      </div>
+      <div className="glass hud order-3 p-4" aria-label="Your positions">
         <div className="text-[17px] font-semibold text-ink">Positions</div>
         {holdings.length === 0 ? (
           <p className="mt-3 text-sm text-ink-faint">No holdings in this snapshot.</p>
@@ -380,11 +381,11 @@ function RobinhoodBook({
           </ul>
         )}
       </div>
-      <div className="glass hud order-3 p-4 xl:col-start-1">
+      <div className="glass hud order-4 p-4">
         <div className="label mb-3">Ask Robby</div>
         <RobbyChat desk="advice" onProposed={onProposed} />
       </div>
-      <div className="order-4 min-w-0 xl:col-start-1">{ideas}</div>
+      <div className="order-5 min-w-0 xl:col-span-2">{ideas}</div>
     </div>
   );
 }
