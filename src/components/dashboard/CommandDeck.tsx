@@ -1,46 +1,37 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- remote 3D art, shown as is */
 import type { AgentPublic } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { statusColor } from "./format";
 import { SPACE } from "./space";
 
-/** Home-page banner: a glass command deck with orbital crew nodes instead of walking sprites. */
+/** Home-page banner: 3D agents at their stations on the ship's command deck, with the live crew on top. Visual only. */
 export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
-  const crew = agents.slice(0, 6);
   return (
-    <section className="glass hud relative h-48 overflow-hidden p-0 sm:h-56 xl:h-64" aria-label="Command deck">
-      <div
-        aria-hidden
-        className="absolute inset-0 bg-cover bg-center opacity-45"
-        style={{ backgroundImage: `url(${SPACE.commandDeck})` }}
+    <section
+      className="glass hud relative h-44 overflow-hidden p-0 sm:h-56 xl:h-64"
+      aria-label="Command deck"
+    >
+      <img
+        src={SPACE.commandDeck}
+        alt="3D agents working at holographic consoles on a spaceship command deck"
+        className="absolute inset-0 size-full animate-drift object-cover"
       />
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(2,3,10,0.72),rgba(2,3,10,0.28)_42%,rgba(2,3,10,0.78))]" />
+      {/* A soft light sweeping across the consoles. */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-sweep bg-[linear-gradient(90deg,transparent,rgba(60,242,255,0.10),transparent)] mix-blend-screen"
       />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(2,3,10,0.55),transparent_35%,transparent_60%,rgba(2,3,10,0.6))]" />
 
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-10 bottom-14 flex items-center justify-center gap-4 px-4 sm:gap-8">
-        <svg viewBox="0 0 220 120" className="hidden h-24 w-44 opacity-90 sm:block">
-          <defs>
-            <radialGradient id="deck-core" cx="50%" cy="45%" r="50%">
-              <stop offset="0%" stopColor="#9be7ff" stopOpacity="0.95" />
-              <stop offset="55%" stopColor="#3cf2ff" stopOpacity="0.35" />
-              <stop offset="100%" stopColor="#3cf2ff" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <ellipse cx="110" cy="62" rx="78" ry="28" fill="none" stroke="rgba(60,242,255,0.4)" strokeWidth="1.2" className="deck-orbit" />
-          <ellipse cx="110" cy="62" rx="50" ry="18" fill="none" stroke="rgba(139,92,246,0.4)" strokeWidth="1" className="deck-orbit-rev" />
-          <circle cx="110" cy="60" r="22" fill="url(#deck-core)" />
-          <circle cx="110" cy="60" r="8" fill="#071018" stroke="rgba(186,230,255,0.55)" strokeWidth="1.4" />
-          <circle cx="110" cy="60" r="3" fill="#3cf2ff" />
-        </svg>
-        <div className="flex items-end justify-center gap-3 sm:gap-5">
-          {crew.map((agent, index) => (
-            <CrewNode key={agent.name} agent={agent} index={index} />
-          ))}
-        </div>
+      {/* The crew walking the deck: two farther back, two up front. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <Walker sheet={SPACE.walkViolet} from="18%" to="46%" pace="22s" delay="-4s" bottom="24%" height="34%" dim />
+        <Walker sheet={SPACE.walkCyan} from="58%" to="86%" pace="20s" delay="-13s" bottom="26%" height="32%" dim />
+        <Walker sheet={SPACE.walkCyan} from="8%" to="52%" pace="26s" bottom="3%" height="52%" />
+        <Walker sheet={SPACE.walkViolet} from="48%" to="88%" pace="24s" delay="-9s" bottom="2%" height="55%" />
+        <img src={SPACE.drone} alt="" className="deck-drone size-10 object-contain sm:size-14" />
       </div>
 
       <div className="pointer-events-none relative flex h-full flex-col justify-between [&>*]:pointer-events-auto">
@@ -55,7 +46,7 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
             {agents.slice(0, 6).map((a) => (
               <li
                 key={a.name}
-                className="flex items-center gap-2 rounded-full border border-white/15 bg-[rgba(2,3,10,0.72)] px-3 py-1.5 backdrop-blur-sm"
+                className="flex items-center gap-2 rounded-md border border-white/15 bg-[rgba(2,3,10,0.75)] px-3 py-1.5 backdrop-blur-sm"
               >
                 <span
                   aria-hidden
@@ -73,28 +64,42 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
   );
 }
 
-function CrewNode({ agent, index }: { agent: AgentPublic; index: number }) {
-  const color = statusColor(agent.status);
+function Walker({
+  sheet,
+  from,
+  to,
+  pace,
+  delay,
+  bottom,
+  height,
+  dim,
+}: {
+  sheet: string;
+  from: string;
+  to: string;
+  pace: string;
+  delay?: string;
+  bottom: string;
+  height: string;
+  dim?: boolean;
+}) {
   return (
-    <div className="deck-node flex flex-col items-center gap-1" style={{ animationDelay: `${index * -1.4}s` }}>
-      <span
-        className="grid size-9 place-items-center rounded-full border border-white/20 bg-[rgba(7,12,24,0.82)] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_16px_-10px_rgba(0,0,0,0.8)] sm:size-10"
-        style={{ boxShadow: `inset 0 1px 0 rgba(255,255,255,0.18), 0 0 16px -6px ${color}` }}
-      >
-        <svg viewBox="0 0 32 32" className="size-6" aria-hidden>
-          <defs>
-            <linearGradient id={`crew-${agent.name}`} x1="0" x2="1" y1="0" y2="1">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.7" />
-              <stop offset="45%" stopColor={color} />
-              <stop offset="100%" stopColor="#102038" />
-            </linearGradient>
-          </defs>
-          <circle cx="16" cy="16" r="11" fill={`url(#crew-${agent.name})`} />
-          <ellipse cx="16" cy="14" rx="6.5" ry="4.2" fill="#d7f7ff" opacity="0.9" />
-          <ellipse cx="13.5" cy="12.6" rx="2.4" ry="1.3" fill="#ffffff" opacity="0.8" />
-        </svg>
-      </span>
-      <span className="hidden max-w-20 truncate font-mono text-[10px] text-ink-dim sm:block">{agent.name}</span>
+    <div
+      className={cn("deck-walker", dim && "brightness-75")}
+      style={
+        {
+          "--from": from,
+          "--to": to,
+          "--pace": pace,
+          "--delay": delay ?? "0s",
+          "--sheet": `url(${sheet})`,
+          bottom,
+          height,
+        } as React.CSSProperties
+      }
+    >
+      <div className="shadow" />
+      <div className="legs" />
     </div>
   );
 }

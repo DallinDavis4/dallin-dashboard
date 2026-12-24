@@ -10,10 +10,14 @@ export const SPACE = {
   station: `${HOST}/v1797400281/uploads/55642/tekezaut3ywohehc5pkj.png`,
   radar: `${HOST}/v1797400281/uploads/55642/uf4m7nslbv4wnr2thivp.png`,
   rocket: `${HOST}/v1797400282/uploads/55642/zrxatg7lbe4il6hvyxox.png`,
-  /** The bridge behind the command-deck HUD. */
+  /** The bridge with nobody at the consoles, so the crew can walk it. */
   commandDeck: `${HOST}/v1797402446/uploads/55642/i89gw7kboikvgsyxn70x.jpg`,
+  /** Walk cycles: four frames side by side, each robot facing right. */
+  walkCyan: `${HOST}/v1797402447/uploads/55642/pm3qpui1az6fu5k1gicp.png`,
+  walkViolet: `${HOST}/v1797402447/uploads/55642/kjgz72yjjhuxikdou9db.png`,
   /** Jarvis's 3D planet. */
   jarvis: `${HOST}/v1797400269/uploads/55642/ua4hi2pfzftrezcgihuf.png`,
+  drone: `${HOST}/v1797401584/uploads/55642/avfhzwykenapfmfy6zqh.png`,
 } as const;
 
 /** The 3D figure shown on a card, picked by its section. */
