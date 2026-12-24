@@ -6,16 +6,20 @@ import { ago } from "@/components/dashboard/format";
 import { useNow } from "@/components/dashboard/useNow";
 import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import {
+  filterNewsLeads,
   mergeNewsLeads,
   moversAsOf,
-  sourceLabel,
   needsAlphaVantageNews,
+  NEWS_LEAD_FILTERS,
   newestNewsMs,
   type AlpacaNewsInput,
   type AvNewsInput,
-  type FeedNewsInput,
+  type MarketNewsInput,
   type MoverInput,
+  type NewsLeadFilter,
   type NewsLeadItem,
+  type NewsLeadSource,
+  type SecFilingInput,
   type SentimentTone,
 } from "@/lib/news-leads";
 import { cn } from "@/lib/utils";
@@ -29,10 +33,33 @@ type MoversBody = {
   topLosers?: MoverInput[];
   mostActivelyTraded?: MoverInput[];
 };
-type AlpacaNewsBody = { error?: string; news?: AlpacaNewsInput[]; connected?: boolean };
-type FeedStatus = { id: string; name: string; ok: boolean; count: number; newest: string | null; error?: string };
-type FeedsBody = { error?: string; news?: FeedNewsInput[]; feeds?: FeedStatus[] };
+type AlpacaNewsBody = { error?: string; news?: AlpacaNewsInput[]; connected?: boolean; watchlist?: string[] };
+type FeedsBody = {
+  error?: string;
+  market?: { items?: MarketNewsInput[]; error?: string | null; sources?: SourceRow[] };
+  sec?: { items?: SecFilingInput[]; configured?: boolean; error?: string | null };
+  holdings?: string[];
+  watchlist?: string[];
+};
+
 type SourceRow = { name: string; ok: boolean; count: number };
+
+const POLL_MS = 60_000;
+/** Coming back to the tab or reopening the section reloads if the last load is older than this. */
+const RELOAD_AFTER_MS = 30_000;
+/** Past this, the newest headline line turns amber (overnight, weekends, holidays). */
+const QUIET_AFTER_MS = 3 * 3_600_000;
+
+function isoMs(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+const SOURCE: Record<NewsLeadSource, { label: string; className: string }> = {
+  alpaca: { label: "Alpaca", className: "border-cyan/40 text-cyan" },
+  alphavantage: { label: "Alpha Vantage", className: "border-violet/40 text-violet" },
+  rss: { label: "Headlines", className: "border-edge text-ink" },
+  sec: { label: "SEC", className: "border-amber/40 text-amber" },
+};
 
 function explainAv(error: string | undefined, status: number): string | null {
   if (!error && status < 400) return null;
@@ -70,22 +97,17 @@ function FeedRow({ item, now }: { item: NewsLeadItem; now: number | null }) {
   return (
     <li className="border-t border-white/10 pt-3 first:border-0 first:pt-0">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge
-          className={
-            item.source === "alpaca" ? "border-cyan/40 text-cyan" : item.source === "feed" ? "border-white/25 text-ink" : "border-violet/40 text-violet"
-          }
-        >
-          {sourceLabel(item)}
-        </Badge>
+        <Badge className={SOURCE[item.source].className}>{item.source === "rss" ? (item.publisher ?? "Headlines") : SOURCE[item.source].label}</Badge>
         {item.leadLabel ? <Badge className="border-amber/40 text-amber">{item.leadLabel}</Badge> : null}
         {item.sentiment ? <Badge className={sentimentClass(item.sentiment)}>{item.sentiment}</Badge> : null}
         {item.holding ? <Badge className="border-amber/40 text-amber">Holding</Badge> : null}
+        {item.watchlist && !item.holding ? <Badge className="border-cyan/40 text-cyan">Watchlist</Badge> : null}
         {item.symbols.map((symbol) => (
           <span key={symbol} className="rounded-sm border border-cyan/40 px-1 font-mono text-[10px] text-cyan">
             {symbol}
           </span>
         ))}
-        <span className="label !text-[9px]">{[item.source === "feed" ? null : item.publisher, when].filter(Boolean).join(" · ")}</span>
+        <span className="label !text-[9px]">{[item.source === "rss" ? null : item.publisher, when].filter(Boolean).join(" · ")}</span>
       </div>
       <h3 className={cn("mt-1 text-sm text-ink", item.kind === "lead" && "font-mono tabular-nums")}>
         {item.url ? (
@@ -101,47 +123,42 @@ function FeedRow({ item, now }: { item: NewsLeadItem; now: number | null }) {
   );
 }
 
-const POLL_MS = 60_000;
-/** Coming back to the tab or opening the panel reloads if the last load is older than this. */
-const RELOAD_AFTER_MS = 30_000;
-/** Past this, the newest headline gets an amber "quiet" note (weekends, holidays, overnight). */
-const QUIET_AFTER_MS = 3 * 3_600_000;
-
-function isoMs(ms: number): string {
-  return new Date(ms).toISOString();
-}
-
-/** One newsfeed: live Alpaca headlines, Alpha Vantage movers, and Alpha Vantage news only when Alpaca has none. */
-export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: AlpacaSlot; showHoldings?: boolean }) {
+/** One newsfeed: live Alpaca headlines, RSS headlines, SEC filings and Alpha Vantage movers. Collapsible. */
+export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
   const now = useNow();
   const open = useSyncExternalStore(subscribeNewsLeadsOpen, getNewsLeadsOpen, getNewsLeadsOpenServer);
   const panelId = useId();
-  const [items, setItems] = useState<NewsLeadItem[] | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [moversTime, setMoversTime] = useState<string | null>(null);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const lastLoad = useRef(0);
   const busy = useRef(false);
+  const [items, setItems] = useState<NewsLeadItem[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState<NewsLeadFilter>("all");
+  const [watchlist, setWatchlist] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
     setLoading(true);
     try {
-      const [alpaca, feeds, movers] = await Promise.all([
-        readJson<AlpacaNewsBody>(withAccountQuery("/api/trading/news", slot)),
-        readJson<FeedsBody>("/api/trading/news/feeds"),
+      // Alpaca headlines load on every tab; without a picked book they use the default paper account's keys.
+      const [movers, alpaca, feeds] = await Promise.all([
         readJson<MoversBody>("/api/trading/alphavantage/movers"),
+        readJson<AlpacaNewsBody>(slot ? withAccountQuery("/api/trading/news", slot) : "/api/trading/news"),
+        readJson<FeedsBody>(slot ? withAccountQuery("/api/trading/feeds", slot) : "/api/trading/feeds"),
       ]);
+      const feedsOk = feeds.status < 400;
       const alpacaNews = alpaca.status < 400 ? (alpaca.body.news ?? []) : [];
-      const feedNews = feeds.status < 400 ? (feeds.body.news ?? []) : [];
-      const avNews = needsAlphaVantageNews(alpacaNews.length + feedNews.length)
+      const marketCount = feedsOk ? (feeds.body.market?.items?.length ?? 0) : 0;
+      // Alpha Vantage news shares 25 calls a day with movers and Robby, so it only fills in when nothing live came back.
+      const avNews = needsAlphaVantageNews(alpacaNews.length + marketCount)
         ? await readJson<AvNewsBody>("/api/trading/alphavantage/news")
-        : null;
-      const avItems = avNews && avNews.status < 400 ? (avNews.body.items ?? []) : [];
+        : { status: 200, body: {} as AvNewsBody };
+      const avItems = avNews.status < 400 ? (avNews.body.items ?? []) : [];
       const moverPack =
         movers.status < 400
           ? {
@@ -150,22 +167,32 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
               mostActivelyTraded: movers.body.mostActivelyTraded,
             }
           : null;
-      const merged = mergeNewsLeads({ alpacaNews, feedNews, avNews: avItems, movers: moverPack });
-      const alpacaOk = alpaca.status < 400 && alpaca.body.connected !== false;
-      setSources([
-        { name: "Alpaca", ok: alpacaOk, count: alpacaNews.length },
-        ...(feeds.status < 400 ? (feeds.body.feeds ?? []) : []).map((f) => ({ name: f.name, ok: f.ok, count: f.count })),
-      ]);
-      setItems(showHoldings ? merged : merged.map((item) => ({ ...item, holding: false })));
+      setItems(
+        mergeNewsLeads({
+          alpacaNews,
+          avNews: avItems,
+          movers: moverPack,
+          marketNews: feedsOk ? feeds.body.market?.items : null,
+          secFilings: feedsOk ? feeds.body.sec?.items : null,
+          holdings: feedsOk ? feeds.body.holdings : null,
+          watchlist: feedsOk ? feeds.body.watchlist : null,
+        }),
+      );
+      setWatchlist((feedsOk ? feeds.body.watchlist : alpaca.body.watchlist) ?? []);
       setMoversTime(movers.status < 400 ? moversAsOf(movers.body.lastUpdated) : null);
-      const avNote = explainAv(avNews?.body.error ?? movers.body.error, Math.max(avNews?.status ?? 0, movers.status));
-      const alpacaNote =
-        alpaca.status >= 400
-          ? (alpaca.body.error ?? "Alpaca headlines are unavailable right now.")
-          : alpaca.body.connected === false
-            ? "Alpaca is not connected, so live headlines are off."
-            : null;
-      setNote([alpacaNote, avNote].filter(Boolean).join(" ") || null);
+      setSources([
+        { name: "Alpaca", ok: alpaca.status < 400 && alpaca.body.connected !== false, count: alpacaNews.length },
+        ...(feedsOk ? (feeds.body.market?.sources ?? []) : []),
+      ]);
+      const avNote = explainAv(avNews.body.error ?? movers.body.error, Math.max(avNews.status, movers.status));
+      const alpacaNote = alpaca.status >= 400 && alpaca.status !== 401 ? (alpaca.body.error ?? "Alpaca news is unavailable right now.") : null;
+      const feedNotes = feedsOk
+        ? [
+            feeds.body.market?.error ?? null,
+            feeds.body.sec?.configured === false ? "SEC filings are off until SEC_USER_AGENT is set." : (feeds.body.sec?.error ?? null),
+          ]
+        : [feeds.status === 401 ? null : "Headlines and SEC filings are unavailable right now."];
+      setNote([avNote, alpacaNote, ...feedNotes].filter(Boolean).join(" ") || null);
       setError(null);
       setUpdatedAt(Date.now());
     } catch (e) {
@@ -175,14 +202,14 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
       busy.current = false;
       setLoading(false);
     }
-  }, [slot, showHoldings]);
+  }, [slot]);
 
-  // First load, then every minute while the panel is open and the tab is visible.
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
     return () => clearTimeout(first);
   }, [load]);
 
+  // Checks every minute while the section is open and the tab is visible; catches up on return or reopen.
   useEffect(() => {
     if (!open) return;
     if (lastLoad.current && Date.now() - lastLoad.current > RELOAD_AFTER_MS) void load();
@@ -197,8 +224,9 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
     };
   }, [open, load]);
 
+  const shown = items ? filterNewsLeads(items, filter) : null;
   const newest = items ? newestNewsMs(items) : 0;
-  const headlineCount = items ? items.filter((item) => item.kind === "news").length : 0;
+  const headlineCount = items ? items.filter((item) => item.kind !== "lead").length : 0;
   const quiet = Boolean(newest && now && now - newest > QUIET_AFTER_MS);
   const updatedLabel = updatedAt && now ? `Updated ${ago(isoMs(updatedAt), now)}` : loading ? "Updating…" : null;
 
@@ -220,7 +248,7 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
             <span className="block font-display text-[13px] font-semibold tracking-[0.22em] text-ink">NEWS &amp; LEADS</span>
             <span className="label mt-1 block !text-[9px]">
               {open
-                ? `Live headlines from ${sources.length || 5} sources · checks every minute`
+                ? "Alpaca · MarketWatch · CNBC · Seeking Alpha · Investing.com · SEC · checks every minute"
                 : items
                   ? [`${headlineCount} headlines`, newest && now ? `newest ${ago(isoMs(newest), now)}` : null].filter(Boolean).join(" · ")
                   : "Loading…"}
@@ -241,6 +269,29 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
       {open ? (
         <div id={panelId}>
           {updatedLabel ? <p className="label mt-1 !text-[9px] sm:hidden">{updatedLabel}</p> : null}
+          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter news and leads">
+            {NEWS_LEAD_FILTERS.map((f) => {
+              const count = items ? filterNewsLeads(items, f.id).length : null;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filter === f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={cn(
+                    "rounded-sm border px-2 py-1 font-display text-[9px] tracking-[0.16em] transition-colors",
+                    filter === f.id ? "border-cyan/60 bg-cyan/10 text-cyan" : "border-edge text-ink-dim hover:text-ink",
+                  )}
+                >
+                  {f.label.toUpperCase()}
+                  {count != null ? <span className="ml-1 font-mono tabular-nums text-ink-faint">{count}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+          {filter === "watchlist" && watchlist.length > 0 ? (
+            <p className="label mt-2 !text-[9px]">Watching: {watchlist.join(" · ")}</p>
+          ) : null}
           {error ? <p className="mt-2 text-sm text-red">{error}</p> : null}
           {note ? <p className="mt-2 text-sm text-ink-dim">{note}</p> : null}
           {newest && now ? (
@@ -262,10 +313,10 @@ export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: Alpac
             </p>
           ) : null}
           {!items && !error ? <p className="label mt-3 animate-pulse">Loading news…</p> : null}
-          {items && items.length === 0 ? <p className="mt-3 text-sm text-ink-faint">No headlines or leads in this window.</p> : null}
-          {items && items.length > 0 ? (
+          {shown && shown.length === 0 ? <p className="mt-3 text-sm text-ink-faint">No headlines or leads in this window.</p> : null}
+          {shown && shown.length > 0 ? (
             <ul className="scrollbar-thin mt-3 max-h-[32rem] space-y-3 overflow-y-auto pr-1">
-              {items.map((item) => (
+              {shown.map((item) => (
                 <FeedRow key={item.id} item={item} now={now} />
               ))}
             </ul>
