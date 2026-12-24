@@ -67,16 +67,6 @@ export function seed() {
       updated_at: ago(180),
     },
     {
-      key: "news-watch",
-      title: "News watch",
-      section: "Signals",
-      status: "ok",
-      body: "Grok scanned 38 sources overnight. 2 items flagged.",
-      data: { value: 2, unit: "flagged" },
-      updated_by: "grok-news",
-      updated_at: ago(95),
-    },
-    {
       key: "trading-pnl",
       title: "P&L today",
       section: "Trading",
@@ -114,7 +104,6 @@ export function seed() {
     { id: "a3", created_at: ago(12), source: "duet", agent: "duet", kind: "update", title: "Pipeline refreshed", body: "2 deals moved to proposal.", link: null, card_key: "pipeline" },
     { id: "a4", created_at: ago(25), source: "claude-code", agent: "claude-code", kind: "update", title: "Buddy BDR blocked on CRM mapping", body: null, link: null, card_key: "buddy-bdr-build" },
     { id: "a5", created_at: ago(40), source: "duet", agent: "duet", kind: "done", title: "Meeting booked", body: "Intro call on Thursday.", link: null, card_key: "meetings-booked" },
-    { id: "a6", created_at: ago(95), source: "grok", agent: "grok-news", kind: "update", title: "Overnight news scan finished", body: "2 items flagged for review.", link: null, card_key: "news-watch" },
   ];
 
   const series = (metric: string, unit: string, start: number, steps: number[], everyMin: number): MetricReading[] => {
