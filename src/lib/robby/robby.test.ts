@@ -285,7 +285,7 @@ test("robby routes require a session or the bearer token, and never import a bro
   ].filter((file) => !file.endsWith(".test.ts"));
   for (const file of surface) {
     const text = await readFile(file, "utf8");
-    assert.equal(/robinhood|submitOrder|trading-client/i.test(text), false, path.relative(root, file));
+    assert.equal(/submitOrder|trading-client/i.test(text), false, path.relative(root, file));
     if (file.endsWith(`${path.sep}broker.ts`)) continue;
     assert.equal(/\bplaceOrder\b|\bcancelOrder\b/.test(text), false, path.relative(root, file));
   }

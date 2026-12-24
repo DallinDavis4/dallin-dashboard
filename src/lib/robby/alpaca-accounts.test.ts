@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ALPACA_SLOTS,
   alpacaTradingHost,
   LIVE_HOST,
   missingAlpacaMessage,
@@ -9,6 +10,7 @@ import {
   parseAlpacaSlot,
   resolveAlpacaSlot,
   robbyAccountForSlot,
+  SLOT_LABEL,
   slotForRobbyAccount,
   withAccountQuery,
 } from "../alpaca-accounts";
@@ -20,6 +22,12 @@ describe("alpaca paper accounts", () => {
     assert.deepEqual(parseAlpacaSlot(""), { ok: true, slot: "100k" });
     assert.deepEqual(parseAlpacaSlot(null), { ok: true, slot: "100k" });
     assert.deepEqual(resolveAlpacaSlot(null, undefined), { ok: true, slot: "100k" });
+  });
+
+  it("offers only the $100k and $1k paper books", () => {
+    assert.deepEqual([...ALPACA_SLOTS], ["100k", "1k"]);
+    assert.deepEqual(SLOT_LABEL, { "100k": "$100k", "1k": "$1k" });
+    assert.equal(Object.values(SLOT_LABEL).includes("$2k"), false);
   });
 
   it("accepts $100k and $1k and rejects anything else", () => {
@@ -61,6 +69,7 @@ describe("alpaca paper accounts", () => {
     assert.equal(robbyAccountForSlot("1k"), "alpaca_paper_1k");
     assert.equal(slotForRobbyAccount("alpaca_paper_1k"), "1k");
     assert.equal(slotForRobbyAccount("alpaca_paper"), "100k");
+    assert.equal(slotForRobbyAccount("alpaca_paper_2k"), null);
     assert.equal(slotForRobbyAccount("mcp"), null);
     assert.equal(withAccountQuery("/api/trading", "100k"), "/api/trading");
     assert.equal(withAccountQuery("/api/trading/history?range=1D", "1k"), "/api/trading/history?range=1D&account=1k");
