@@ -149,6 +149,7 @@ function IdeaGroup({
   now,
   busy,
   muted,
+  collapsible = false,
   onApprove,
   onReject,
 }: {
@@ -159,23 +160,65 @@ function IdeaGroup({
   now: Date;
   busy: boolean;
   muted?: boolean;
+  collapsible?: boolean;
   onApprove: (idea: RobbyIdea) => void;
   onReject: (idea: RobbyIdea) => void;
 }) {
+  const [open, setOpen] = useState(!collapsible);
+  const panelId = useId();
+  const reduce = useReducedMotion();
   if (ideas.length === 0 && !empty) return null;
+
+  const list =
+    ideas.length === 0 ? (
+      <p className="text-sm text-ink-faint">{empty}</p>
+    ) : (
+      ideas.map((idea) => (
+        <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} muted={muted} onApprove={onApprove} onReject={onReject} />
+      ))
+    );
+
+  if (!collapsible) {
+    return (
+      <div className="space-y-3">
+        <div>
+          <div className="label">{title}</div>
+          {hint && <p className="mt-1 text-xs text-ink-faint">{hint}</p>}
+        </div>
+        {list}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
-      <div>
-        <div className="label">{title}</div>
-        {hint && <p className="mt-1 text-xs text-ink-faint">{hint}</p>}
-      </div>
-      {ideas.length === 0 ? (
-        <p className="text-sm text-ink-faint">{empty}</p>
-      ) : (
-        ideas.map((idea) => (
-          <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} muted={muted} onApprove={onApprove} onReject={onReject} />
-        ))
-      )}
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 text-left"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <ChevronDown className={cn("size-3.5 shrink-0 text-ink-faint transition-transform", open ? "rotate-0" : "-rotate-90")} aria-hidden />
+        <span className="label">{title}</span>
+        <span className="ml-auto font-mono text-[11px] text-ink-faint">{ideas.length}</span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id={panelId}
+            key={`${title}-body`}
+            initial={reduce ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reduce ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-3 overflow-hidden"
+          >
+            {hint && <p className="text-xs text-ink-faint">{hint}</p>}
+            {list}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -549,6 +592,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
                       ideas={paperGroups.working}
                       now={now}
                       busy={busy}
+                      collapsible
                       onApprove={() => {}}
                       onReject={() => {}}
                     />
@@ -558,6 +602,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
                       ideas={paperGroups.filled}
                       now={now}
                       busy={busy}
+                      collapsible
                       onApprove={() => {}}
                       onReject={() => {}}
                     />
