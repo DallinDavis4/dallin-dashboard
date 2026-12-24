@@ -3,6 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { Send } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 
@@ -81,6 +82,7 @@ function ChatThread({
   }, [status, setMessages]);
 
   const busy = status === "submitted" || status === "streaming";
+  const reduce = useReducedMotion();
   const send = () => {
     const text = input.trim();
     if (!text || busy || !gateway) return;
@@ -94,7 +96,7 @@ function ChatThread({
       : "Ask about a position, a buy, or the target mix. A concrete call is saved as a pending idea. Nothing here places a trade.";
 
   return (
-    <div className="flex h-[28rem] flex-col">
+    <div className="flex h-[18rem] flex-col sm:h-[22rem]">
       <div ref={scroller} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite">
         {messages.length === 0 && <p className="text-sm text-ink-dim">{empty}</p>}
         {messages.map((message) => {
@@ -102,18 +104,23 @@ function ChatThread({
           if (!body) return null;
           const mine = message.role === "user";
           return (
-            <div key={message.id} className={mine ? "flex justify-end" : "flex justify-start"}>
+            <motion.div
+              key={message.id}
+              initial={reduce ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className={mine ? "flex justify-end" : "flex justify-start"}
+            >
               <div
                 className={
                   mine
-                    ? "max-w-[90%] rounded-sm border border-cyan/30 bg-cyan/10 px-3 py-2 text-sm text-ink"
-                    : "max-w-[90%] rounded-sm border border-edge bg-black/30 px-3 py-2 text-sm text-ink"
+                    ? "max-w-[90%] rounded-2xl border border-cyan/30 bg-cyan/10 px-3 py-2 text-sm text-ink"
+                    : "max-w-[90%] rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-ink"
                 }
               >
                 <div className="label mb-1 !text-[9px]">{mine ? "Dallin" : "Robby"}</div>
                 <p className="whitespace-pre-wrap break-words">{body}</p>
               </div>
-            </div>
+            </motion.div>
           );
         })}
         {busy && <p className="label animate-pulse">Robby is thinking…</p>}

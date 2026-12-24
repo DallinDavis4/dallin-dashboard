@@ -259,7 +259,7 @@ export async function getBars(symbol: string, range: Range = "1D"): Promise<Bar[
 /** Account value over time, for the Trading page chart. Read only. */
 export async function getPortfolioHistory(range: Range): Promise<{ points: Point[]; base: number | null }> {
   const { period, timeframe } = HISTORY_QUERY[range];
-  const r = await call<{ timestamp?: number[] | null; equity?: (number | null)[] | null; base_value?: number | null }>(
+  const r = await call<{ timestamp?: number[] | null; equity?: (number | string | null)[] | null; base_value?: number | string | null }>(
     tradingBase(),
     `/v2/account/portfolio/history?period=${period}&timeframe=${timeframe}${range === "1D" ? "&intraday_reporting=market_hours&pnl_reset=per_day" : ""}`,
   );

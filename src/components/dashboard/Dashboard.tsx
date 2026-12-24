@@ -13,8 +13,8 @@ import { StatusBar } from "./StatusBar";
 import { SPACE } from "./space";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
-import { cn } from "@/lib/utils";
 import { MarketLeads } from "@/components/trading/MarketLeads";
+import { GlassTabs } from "@/components/trading/GlassTabs";
 import { PaperAccountSwitch } from "@/components/trading/PaperAccountSwitch";
 import { TradingPanel } from "@/components/trading/TradingPanel";
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
@@ -73,7 +73,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
         style={{ backgroundImage: `linear-gradient(180deg, rgba(2,3,10,0.35), rgba(2,3,10,0.1) 45%, rgba(2,3,10,0.2)), url(${SPACE.backdrop})` }}
       />
       <Starfield />
-      <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-4 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:p-5 xl:pb-5">
+      <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:gap-4 sm:p-4 lg:p-5 xl:pb-5">
         <StatusBar agents={agents} link={link} lastSync={lastSync} mode={mode} />
         <div className="grid flex-1 grid-cols-1 xl:min-h-0 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr]">
           <div className="order-2 flex flex-col md:order-none [&>nav]:flex-1">
@@ -89,26 +89,19 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
             {section === null && <CommandDeck agents={agents} />}
             {section === null && <HeroDeck cards={state.cards} />}
             {section === "Trading" && (
-              <div className="space-y-4">
-                {account !== "alpaca" && <MarketLeads />}
-                <div className="rh-theme space-y-4">
-                <div role="tablist" aria-label="Trading account" className="grid max-w-sm grid-cols-2 rounded-full border border-edge bg-[#f4f6f8] p-0.5">
-                  {(["robinhood", "alpaca"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      aria-selected={account === t}
-                      onClick={() => setAccount(t)}
-                      className={cn(
-                        "rounded-full px-3 py-2 font-display text-[11px] tracking-[0.25em] transition",
-                        account === t ? "bg-white text-ink shadow-sm" : "text-ink-faint hover:text-ink",
-                      )}
-                    >
-                      {t === "robinhood" ? "ROBINHOOD" : "ALPACA"}
-                    </button>
-                  ))}
-                </div>
+              <div className="space-y-4 overflow-x-clip pb-16">
+                <div className="space-y-4">
+                <GlassTabs
+                  id="trading-account"
+                  label="Trading account"
+                  value={account}
+                  onChange={setAccount}
+                  className="max-w-sm"
+                  options={[
+                    { id: "robinhood", label: "Robinhood" },
+                    { id: "alpaca", label: "Alpaca" },
+                  ]}
+                />
                 <div role="tabpanel" hidden={account !== "robinhood"} className="space-y-4">
                   <RobbyPanel lane="advice" />
                 </div>
@@ -121,7 +114,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                   />
                 </div>
                 </div>
-                {account === "alpaca" && <MarketLeads />}
+                <MarketLeads />
               </div>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
