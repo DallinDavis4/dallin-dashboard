@@ -6,8 +6,13 @@ import { AvUnavailable, type LoadResult } from "@/lib/alphavantage/types";
 import {
   AV_CHAT_SYMBOL,
   avChatUrl,
+  getEarningsIntel,
+  getInsiderActivity,
+  getMacroIndicator,
   getMarketMovers,
   getNewsSentiment,
+  getOptionsSentiment,
+  getTechnicalIndicator,
   lookupTicker,
   type AvChatKind,
   type AvChatLookup,
@@ -196,6 +201,32 @@ test("movers and news stay read-only and news can be general or ticker-scoped", 
 test("chat lookup URLs reuse the existing Alpha Vantage query parser", () => {
   assert.equal(avChatUrl("quote", { symbol: "IBM" }).searchParams.get("symbol"), "IBM");
   assert.equal(avChatUrl("news", { tickers: "AAPL,MSFT", limit: "8" }).searchParams.get("tickers"), "AAPL,MSFT");
+  assert.equal(avChatUrl("indicator", { symbol: "IBM", indicator: "RSI" }).searchParams.get("indicator"), "RSI");
+});
+
+test("research chat tools stay on demand and surface premium or quota errors", async () => {
+  const av = lookup({
+    indicator: () => ok({ symbol: "IBM", indicator: "RSI", readings: [{ date: "2026-12-23", value: 55 }], trend: { direction: "up" } }),
+    insider: () => ok({ symbol: "IBM", mode: "insider", rows: [{ date: "2026-12-11", side: "sell", shares: 10 }] }),
+    earnings: () => ok({ symbol: "IBM", quarterlyEarnings: Array.from({ length: 12 }, (_, i) => ({ fiscalDateEnding: `2026-0${(i % 9) + 1}-01` })), annualEarnings: [] }),
+    macro: () => ok({ indicator: "TREASURY_YIELD", observations: [{ date: "2026-11-01", value: 4.97 }] }),
+    options: () => err(403, "alpha_vantage_premium"),
+  });
+  const rsi = await getTechnicalIndicator(av, { symbol: "ibm", indicator: "RSI" });
+  assert.equal(rsi.ok, true);
+  assert.equal(av.calls[0]?.kind, "indicator");
+  const insider = await getInsiderActivity(av, { symbol: "IBM" });
+  assert.equal((insider.rows as unknown[]).length, 1);
+  const history = await getEarningsIntel(av, { symbol: "IBM", mode: "history" });
+  assert.equal((history.quarterlyEarnings as unknown[]).length, 8);
+  const macro = await getMacroIndicator(av, {});
+  assert.equal(macro.indicator, "TREASURY_YIELD");
+  const options = await getOptionsSentiment(av, { symbol: "IBM" });
+  assert.equal(options.ok, false);
+  assert.equal(options.error, "alpha_vantage_premium");
+  assert.match(String(options.message), /premium/);
+  const bad = await getTechnicalIndicator(lookup({}), { symbol: "BTC/USD" });
+  assert.equal(bad.error, "invalid_symbol");
 });
 
 test("chat instructions treat every market feed as a lead to cross-check", () => {
@@ -215,6 +246,12 @@ test("chat instructions treat every market feed as a lead to cross-check", () =>
   assert.match(chat, /webSearch/);
   assert.match(chat, /live internet/);
   assert.match(chat, /search snippet is not that verification/);
+  assert.match(chat, /getTechnicalIndicator/);
+  assert.match(chat, /getInsiderActivity/);
+  assert.match(chat, /getEarningsIntel/);
+  assert.match(chat, /getMacroIndicator/);
+  assert.match(chat, /getOptionsSentiment/);
+  assert.match(chat, /Do not fire several Alpha Vantage lookups at once/);
   const alpaca = robbyInstructions("Live book.", { desk: "alpaca", slot: "100k", account: "alpaca_paper" }, { marketLookups: true });
   assert.match(alpaca, /getMarketMovers/);
   assert.match(alpaca, /getNewsSentiment/);
@@ -237,6 +274,11 @@ test("Ask Robby chat wires Alpha Vantage and Alpaca read-only tools and leaves t
   assert.match(tools, /lookupTicker/);
   assert.match(tools, /getMarketMovers/);
   assert.match(tools, /getNewsSentiment/);
+  assert.match(tools, /getTechnicalIndicator/);
+  assert.match(tools, /getInsiderActivity/);
+  assert.match(tools, /getEarningsIntel/);
+  assert.match(tools, /getMacroIndicator/);
+  assert.match(tools, /getOptionsSentiment/);
   assert.match(tools, /getAlpacaBars/);
   assert.match(tools, /getAlpacaMarketNews/);
   assert.match(tools, /getBars/);

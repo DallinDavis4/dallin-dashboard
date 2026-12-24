@@ -94,6 +94,10 @@ export async function loadCached(input: {
     }
     return giveUp(input.store, key, input.fn, input.params, hit, input.now, "rate_limited");
   }
+  if (classified.kind === "premium") {
+    if (hit && success(hit)) return done(200, envelope(hit.payload, hit.fetchedAt, true, true, "upstream"));
+    return done(403, { error: "alpha_vantage_premium", source: "alpha_vantage", message: classified.message });
+  }
   if (classified.kind === "error" || fetched.httpStatus >= 400) {
     return giveUp(input.store, key, input.fn, input.params, hit, input.now, "upstream");
   }

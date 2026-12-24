@@ -125,6 +125,11 @@ export async function POST(req: Request) {
                 part.type === "tool-getNewsSentiment" ||
                 part.type === "tool-getAlpacaBars" ||
                 part.type === "tool-getAlpacaMarketNews" ||
+                part.type === "tool-getTechnicalIndicator" ||
+                part.type === "tool-getInsiderActivity" ||
+                part.type === "tool-getEarningsIntel" ||
+                part.type === "tool-getMacroIndicator" ||
+                part.type === "tool-getOptionsSentiment" ||
                 part.type === "tool-webSearch",
             );
             const fallback = usedPropose

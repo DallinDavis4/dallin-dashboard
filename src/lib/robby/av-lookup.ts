@@ -4,7 +4,17 @@ import { AvInput, AvUnavailable, type LoadResult } from "@/lib/alphavantage/type
 /** Same ticker rule as `/api/trading/alphavantage/quote`. */
 export const AV_CHAT_SYMBOL = /^[A-Z][A-Z0-9.-]{0,11}$/;
 
-export type AvChatKind = "quote" | "overview" | "movers" | "news";
+export type AvChatKind =
+  | "quote"
+  | "overview"
+  | "movers"
+  | "news"
+  | "earnings"
+  | "indicator"
+  | "insider"
+  | "earnings-intel"
+  | "macro"
+  | "options";
 
 export type AvChatRun = (kind: AvChatKind, params?: Record<string, string>) => Promise<LoadResult>;
 
@@ -68,11 +78,20 @@ const ERROR_MESSAGES: Record<string, string> = {
   alpha_vantage_cache_unavailable:
     "The Alpha Vantage cache is unavailable. The cache migration may not be applied yet.",
   alpha_vantage_upstream: "Alpha Vantage did not return usable market data.",
+  alpha_vantage_premium: "Alpha Vantage refused this endpoint as premium or not entitled on the current key.",
   symbol_not_found: "Alpha Vantage has no data for that symbol.",
   invalid_symbol: "Use a ticker like IBM or BRK.B.",
   too_many_tickers: "News lookup accepts at most 8 tickers.",
   symbol_required: "A ticker symbol is required.",
   invalid_limit: "News lookup limit must be an integer from 1 to 15.",
+  invalid_indicator: "Use RSI, SMA, EMA, BBANDS, or ATR for a technical lookup, or TREASURY_YIELD, FEDERAL_FUNDS_RATE, CPI, UNEMPLOYMENT, or REAL_GDP for macro.",
+  invalid_interval: "Technical interval must be daily or weekly.",
+  invalid_time_period: "time_period must be an integer from 2 to 200.",
+  invalid_mode: "That lookup mode is not supported.",
+  invalid_quarter: "Quarter must look like 2026Q3.",
+  invalid_maturity: "Treasury maturity must be 3month, 2year, 5year, 7year, 10year, or 30year.",
+  invalid_metric: "Options metric must be put_call or volume_oi.",
+  invalid_horizon: "Earnings calendar horizon must be 3month, 6month, or 12month.",
 };
 
 function messageFor(code: string): string {
@@ -279,6 +298,80 @@ export async function getNewsSentiment(
     ...(body.stale === true && body.stale_reason != null ? { stale_reason: body.stale_reason } : {}),
     ...(envelopeNote(body) ? { note: envelopeNote(body) } : {}),
   };
+}
+
+function researchOk(body: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ok: true,
+    ...body,
+    ...(envelopeNote(body) ? { note: envelopeNote(body) } : {}),
+  };
+}
+
+async function research(lookup: AvChatLookup, kind: AvChatKind, params: Record<string, string>): Promise<Record<string, unknown>> {
+  const loaded = await load(lookup, kind, params);
+  if (isError(loaded)) return loaded;
+  return researchOk(loaded.body);
+}
+
+export async function getTechnicalIndicator(
+  lookup: AvChatLookup,
+  input: { symbol: string; indicator?: string; interval?: string; time_period?: number },
+): Promise<Record<string, unknown>> {
+  const symbol = parseSymbol(input.symbol);
+  if (typeof symbol !== "string") return symbol;
+  const indicator = (input.indicator ?? "RSI").trim().toUpperCase();
+  const params: Record<string, string> = { symbol, indicator, interval: (input.interval ?? "daily").trim().toLowerCase() };
+  if (input.time_period != null) params.time_period = String(input.time_period);
+  return research(lookup, "indicator", params);
+}
+
+export async function getInsiderActivity(
+  lookup: AvChatLookup,
+  input: { symbol: string; mode?: string },
+): Promise<Record<string, unknown>> {
+  const symbol = parseSymbol(input.symbol);
+  if (typeof symbol !== "string") return symbol;
+  return research(lookup, "insider", { symbol, mode: (input.mode ?? "insider").trim().toLowerCase() });
+}
+
+export async function getEarningsIntel(
+  lookup: AvChatLookup,
+  input: { symbol: string; mode?: string; quarter?: string; horizon?: string },
+): Promise<Record<string, unknown>> {
+  const symbol = parseSymbol(input.symbol);
+  if (typeof symbol !== "string") return symbol;
+  const mode = (input.mode ?? "history").trim().toLowerCase();
+  const params: Record<string, string> = { symbol, mode };
+  if (input.quarter) params.quarter = input.quarter.trim().toUpperCase();
+  if (input.horizon) params.horizon = input.horizon.trim().toLowerCase();
+  const loaded = await research(lookup, mode === "history" ? "earnings" : "earnings-intel", params);
+  if (loaded.ok !== true) return loaded;
+  if (mode === "history" && Array.isArray(loaded.quarterlyEarnings)) {
+    return { ...loaded, mode, quarterlyEarnings: loaded.quarterlyEarnings.slice(0, 8), annualEarnings: Array.isArray(loaded.annualEarnings) ? loaded.annualEarnings.slice(0, 4) : [] };
+  }
+  if (mode === "calendar" && Array.isArray(loaded.earnings)) {
+    return { ...loaded, mode, earnings: loaded.earnings.slice(0, 10) };
+  }
+  return { ...loaded, mode };
+}
+
+export async function getMacroIndicator(
+  lookup: AvChatLookup,
+  input: { indicator?: string; maturity?: string } = {},
+): Promise<Record<string, unknown>> {
+  const params: Record<string, string> = { indicator: (input.indicator ?? "TREASURY_YIELD").trim().toUpperCase() };
+  if (input.maturity) params.maturity = input.maturity.trim().toLowerCase();
+  return research(lookup, "macro", params);
+}
+
+export async function getOptionsSentiment(
+  lookup: AvChatLookup,
+  input: { symbol: string; metric?: string },
+): Promise<Record<string, unknown>> {
+  const symbol = parseSymbol(input.symbol);
+  if (typeof symbol !== "string") return symbol;
+  return research(lookup, "options", { symbol, metric: (input.metric ?? "put_call").trim().toLowerCase() });
 }
 
 /** Build the same query URL the Alpha Vantage HTTP routes already parse. */

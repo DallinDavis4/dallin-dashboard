@@ -578,7 +578,7 @@ Alpha Vantage sometimes answers with a top-level `Note` or `Information` string 
 
 Numbered keys such as `"05. price"` are returned as camelCase (`price`, `changePercent`). Every payload includes `source` `alpha_vantage`, `fetched_at`, `cached`, and `stale`.
 
-Apply `supabase/migrations/20261216060000_alpha_vantage_cache.sql` before using these routes. Deploy does not apply it. Until it is applied, Supabase mode returns 503 `{ "error": "alpha_vantage_cache_unavailable" }`.
+Apply `supabase/migrations/20261216060000_alpha_vantage_cache.sql` before using these routes. Then apply `supabase/migrations/20261224183000_alpha_vantage_research_fns.sql` before the extra research lookups. Deploy does not apply either file. Until the cache table exists, Supabase mode returns 503 `{ "error": "alpha_vantage_cache_unavailable" }`.
 
 `GET /api/robby/v1/alphavantage/quote?symbol=IBM`
 
@@ -644,7 +644,7 @@ The trading page reads the same cache through the owner's session, not this bear
 These routes use Dallin's signed-in session, not the bearer token. A signed-out caller gets 401. Demo mode has no session and cannot place an order, including a production process started with `ALLOW_DEMO_BUILD`.
 
 - `GET /api/robby/state` — ideas, the latest snapshot, and whether Alpaca is paper or live
-- `GET /api/robby/chat` and `POST /api/robby/chat` — the owner's chat. The model can save a pending idea. It can also call read-only market tools on both the Robinhood and Alpaca tabs: Alpha Vantage (`lookupTicker`, `getMarketMovers`, `getNewsSentiment`) and Alpaca (`getAlpacaBars`, `getAlpacaMarketNews`). It can search the live web with `webSearch`, which is AI Gateway Perplexity search (`gateway.tools.perplexitySearch`). That search uses the existing AI Gateway key or Vercel OIDC and needs no extra env var. Alpha Vantage tools reuse the same cache and 25/day guard as `/api/trading/alphavantage/*`. Alpaca tools reuse `getBars`, `latestPrice`, and `getNews`. These feeds are leads to cross-check, not a single source of truth. A price check uses `lookupTicker` without fundamentals. Chat still cannot place an order.
+- `GET /api/robby/chat` and `POST /api/robby/chat` — the owner's chat. The model can save a pending idea. It can also call read-only market tools on both the Robinhood and Alpaca tabs: Alpha Vantage (`lookupTicker`, `getMarketMovers`, `getNewsSentiment`, `getTechnicalIndicator`, `getInsiderActivity`, `getEarningsIntel`, `getMacroIndicator`, `getOptionsSentiment`) and Alpaca (`getAlpacaBars`, `getAlpacaMarketNews`). It can search the live web with `webSearch`, which is AI Gateway Perplexity search (`gateway.tools.perplexitySearch`). That search uses the existing AI Gateway key or Vercel OIDC and needs no extra env var. Alpha Vantage tools reuse the same cache and 25/day guard as `/api/trading/alphavantage/*`. Extra research lookups stay on demand. Alpaca tools reuse `getBars`, `latestPrice`, and `getNews`. These feeds are leads to cross-check, not a single source of truth. A price check uses `lookupTicker` without fundamentals. Chat still cannot place an order.
 - `POST /api/robby/ideas/{id}/approve` — body is the exact order on the confirm dialog. A mismatch returns 409. For an `alpaca_paper` equity, option, or crypto idea, a matching confirm places the Alpaca order and stores `alpaca_order_id` and `alpaca_status`. A fill or a failure shows on the idea. `mcp` and `individual` ideas are refused.
 - `POST /api/robby/ideas/{id}/reject` — body `{}`
 

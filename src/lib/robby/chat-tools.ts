@@ -6,8 +6,13 @@ import { RANGES } from "@/lib/portfolio";
 import { getAlpacaBars, getAlpacaMarketNews, type AlpacaChatLookup } from "@/lib/robby/alpaca-lookup";
 import {
   avChatUrl,
+  getEarningsIntel,
+  getInsiderActivity,
+  getMacroIndicator,
   getMarketMovers,
   getNewsSentiment,
+  getOptionsSentiment,
+  getTechnicalIndicator,
   lookupTicker,
   type AvChatLookup,
 } from "@/lib/robby/av-lookup";
@@ -154,6 +159,68 @@ export function marketLookupTools(lookup: AvChatLookup = liveAvLookup(), alpaca:
         limit: z.number().int().min(1).max(15).optional().describe("Headline count, default 8, max 15."),
       }),
       execute: async (input) => safeLookup(() => getAlpacaMarketNews(alpaca, input), "Alpaca"),
+    }),
+    getTechnicalIndicator: tool({
+      description: [
+        "Read-only Alpha Vantage technical indicator for one ticker: RSI, SMA, EMA, BBANDS, or ATR.",
+        "Call this only when Dallin asks about that specific indicator. Default interval daily. RSI and ATR default to 14 periods; SMA, EMA, and BBANDS default to 20.",
+        "Returns the latest readings and a short trend. This is one lead, not a trade signal by itself. This cannot place an order.",
+      ].join(" "),
+      inputSchema: z.object({
+        symbol: chatSymbol,
+        indicator: z.enum(["RSI", "SMA", "EMA", "BBANDS", "ATR"]).optional(),
+        interval: z.enum(["daily", "weekly"]).optional(),
+        time_period: z.number().int().min(2).max(200).optional(),
+      }),
+      execute: async (input) => safeLookup(() => getTechnicalIndicator(lookup, input), "Alpha Vantage"),
+    }),
+    getInsiderActivity: tool({
+      description: [
+        "Read-only Alpha Vantage insider, institutional, or congressional activity for one ticker.",
+        "mode defaults to insider. Use institutional or congress only when asked.",
+        "Returns about 10 recent rows with dates, size, and buy/sell direction. This is a lead, not a fact. This cannot place an order.",
+      ].join(" "),
+      inputSchema: z.object({
+        symbol: chatSymbol,
+        mode: z.enum(["insider", "institutional", "congress"]).optional(),
+      }),
+      execute: async (input) => safeLookup(() => getInsiderActivity(lookup, input), "Alpha Vantage"),
+    }),
+    getEarningsIntel: tool({
+      description: [
+        "Read-only Alpha Vantage earnings research for one ticker.",
+        "mode history returns recent quarterly surprises. estimates returns analyst EPS and revenue estimates. calendar returns upcoming report dates. transcript needs quarter like 2026Q3 and returns truncated highlights.",
+        "Call only the mode the question needs. Cross-check with webSearch and primary filings. This cannot place an order.",
+      ].join(" "),
+      inputSchema: z.object({
+        symbol: chatSymbol,
+        mode: z.enum(["history", "estimates", "calendar", "transcript"]).optional(),
+        quarter: z.string().regex(/^\d{4}Q[1-4]$/).optional().describe("Required for transcript, for example 2026Q3."),
+        horizon: z.enum(["3month", "6month", "12month"]).optional(),
+      }),
+      execute: async (input) => safeLookup(() => getEarningsIntel(lookup, input), "Alpha Vantage"),
+    }),
+    getMacroIndicator: tool({
+      description: [
+        "Read-only Alpha Vantage macro series: TREASURY_YIELD (default 10year), FEDERAL_FUNDS_RATE, CPI, UNEMPLOYMENT, or REAL_GDP.",
+        "Call only when Dallin asks about rates, inflation, jobs, or GDP. Returns the latest observations. This cannot place an order.",
+      ].join(" "),
+      inputSchema: z.object({
+        indicator: z.enum(["TREASURY_YIELD", "FEDERAL_FUNDS_RATE", "CPI", "UNEMPLOYMENT", "REAL_GDP"]).optional(),
+        maturity: z.enum(["3month", "2year", "5year", "7year", "10year", "30year"]).optional(),
+      }),
+      execute: async (input) => safeLookup(() => getMacroIndicator(lookup, input), "Alpha Vantage"),
+    }),
+    getOptionsSentiment: tool({
+      description: [
+        "Read-only Alpha Vantage options sentiment for one ticker: put_call ratio or volume_oi.",
+        "Skip full option chains. Call only when asked about put/call or volume versus open interest. This cannot place an order.",
+      ].join(" "),
+      inputSchema: z.object({
+        symbol: chatSymbol,
+        metric: z.enum(["put_call", "volume_oi"]).optional(),
+      }),
+      execute: async (input) => safeLookup(() => getOptionsSentiment(lookup, input), "Alpha Vantage"),
     }),
   };
 }
