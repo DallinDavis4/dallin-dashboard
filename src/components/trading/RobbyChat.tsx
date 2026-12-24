@@ -3,7 +3,8 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { Send } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 
 function textOf(message: UIMessage): string {
   return message.parts
@@ -26,26 +27,37 @@ function friendly(message: string): string {
 function ChatThread({
   initial,
   gateway,
+  desk,
+  slot,
   onProposed,
 }: {
   initial: UIMessage[];
   gateway: boolean;
+  desk: "advice" | "alpaca";
+  slot: AlpacaSlot;
   onProposed: () => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const inputId = useId();
   const [input, setInput] = useState("");
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: "/api/robby/chat",
         prepareSendMessagesRequest({ messages }) {
-          return { body: { message: messages[messages.length - 1] } };
+          return {
+            body: {
+              message: messages[messages.length - 1],
+              desk,
+              ...(desk === "alpaca" ? { account: slot } : {}),
+            },
+          };
         },
       }),
-    [],
+    [desk, slot],
   );
   const { messages, sendMessage, status, error, setMessages } = useChat({
-    id: "robby",
+    id: desk === "alpaca" ? `robby-alpaca-${slot}` : "robby-advice",
     messages: initial,
     transport,
     onFinish: () => onProposed(),
@@ -76,14 +88,15 @@ function ChatThread({
     setInput("");
   };
 
+  const empty =
+    desk === "alpaca"
+      ? "Ask about this paper book, a position, or a trade. A concrete call is saved as a pending idea on this Alpaca paper account. Nothing here places a trade."
+      : "Ask about a position, a buy, or the target mix. A concrete call is saved as a pending idea. Nothing here places a trade.";
+
   return (
     <div className="flex h-[28rem] flex-col">
       <div ref={scroller} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite">
-        {messages.length === 0 && (
-          <p className="text-sm text-ink-dim">
-            Ask about a position, a buy, or the target mix. A concrete call is saved as a pending idea. Nothing here places a trade.
-          </p>
-        )}
+        {messages.length === 0 && <p className="text-sm text-ink-dim">{empty}</p>}
         {messages.map((message) => {
           const body = textOf(message);
           if (!body) return null;
@@ -118,11 +131,11 @@ function ChatThread({
           send();
         }}
       >
-        <label className="sr-only" htmlFor="robby-message">
+        <label className="sr-only" htmlFor={inputId}>
           Message Robby
         </label>
         <textarea
-          id="robby-message"
+          id={inputId}
           value={input}
           rows={2}
           disabled={!gateway || busy}
@@ -149,7 +162,15 @@ function ChatThread({
   );
 }
 
-export function RobbyChat({ onProposed }: { onProposed: () => void }) {
+export function RobbyChat({
+  onProposed,
+  desk = "advice",
+  slot = "100k",
+}: {
+  onProposed: () => void;
+  desk?: "advice" | "alpaca";
+  slot?: AlpacaSlot;
+}) {
   const [initial, setInitial] = useState<UIMessage[] | null>(null);
   const [gateway, setGateway] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -174,5 +195,5 @@ export function RobbyChat({ onProposed }: { onProposed: () => void }) {
 
   if (error) return <p className="text-sm text-red">{error}</p>;
   if (!initial) return <p className="label animate-pulse">Opening channel…</p>;
-  return <ChatThread initial={initial} gateway={gateway} onProposed={onProposed} />;
+  return <ChatThread initial={initial} gateway={gateway} desk={desk} slot={slot} onProposed={onProposed} />;
 }

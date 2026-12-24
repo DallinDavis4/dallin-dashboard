@@ -84,9 +84,10 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
 
   return (
     <section className="space-y-4" aria-label="Trading">
-      {/* Below xl the blocks stack: chart and positions, then Paper Ideas, then the rest.
-          From xl up they form two columns: the book on the left, Paper Ideas on the right.
-          Collapsed Paper Ideas drop to a slim bar so the chart and positions can use the full width. */}
+      {/* Below xl the blocks stack: chart and positions, then Ask Robby and Paper Ideas, then the rest.
+          From xl up they form two columns: the book on the left, Ask Robby and Paper Ideas on the right.
+          Collapsed Paper Ideas drop to a slim bar so the chart and positions can use the full width.
+          Ask Robby stays under the chart when that happens. */}
       <div
         className={cn(
           "grid gap-4 xl:items-start",
@@ -147,7 +148,7 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
           </div>
 
           {book && (
-            <div className="order-3 min-w-0 space-y-4 xl:order-none">
+            <div className={cn("order-3 min-w-0 space-y-4", ideasOpen && "xl:order-none")}>
               <OrderTicket maxUsd={book.max_order_usd} slot={slot} />
               <StrategyList positions={book.positions} />
               <OrderList title="Open orders" empty="No open orders." orders={openOrders} mode={book.mode} slot={slot} />

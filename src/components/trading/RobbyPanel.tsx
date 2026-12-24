@@ -476,6 +476,18 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
         </p>
       )}
       <div className={cn("grid gap-4", lane === "advice" && "lg:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]")}>
+        {lane === "paper" && (
+          <div className="glass hud p-4">
+            <div className="label mb-3">Ask Robby</div>
+            <RobbyChat
+              desk="alpaca"
+              slot={slot}
+              onProposed={() => {
+                load().catch(() => {});
+              }}
+            />
+          </div>
+        )}
         <div className={cn("space-y-4", lane === "advice" && "order-2 lg:order-1")}>
           {lane === "advice" &&
             (state == null ? (
@@ -599,8 +611,9 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
         </div>
         {lane === "advice" && (
           <div className="glass hud order-1 p-4 lg:order-2">
-            <div className="label mb-3">Chat</div>
+            <div className="label mb-3">Ask Robby</div>
             <RobbyChat
+              desk="advice"
               onProposed={() => {
                 load().catch(() => {});
               }}

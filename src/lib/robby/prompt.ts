@@ -1,5 +1,6 @@
+import type { ChatDesk } from "./chat-context";
 import { callHeadline } from "./format";
-import type { PortfolioSnapshot, RobbyIdea } from "./types";
+import type { PortfolioSnapshot, RobbyAccount, RobbyIdea } from "./types";
 
 /**
  * Verified against https://ai-gateway.vercel.sh/v1/models on 2026-12-13.
@@ -35,6 +36,23 @@ export const PROPOSE_TOOL_DESCRIPTION = [
   "Do not send reference_price under 5. Leave expires_at unset unless it should expire sooner than the end of the trading day.",
   "After the tool succeeds, tell Dallin the idea is pending. Never say a trade was placed.",
 ].join(" ");
+
+export function proposeToolDescription(desk: ChatDesk, allowed: readonly RobbyAccount[]): string {
+  if (desk.desk !== "alpaca") return PROPOSE_TOOL_DESCRIPTION;
+  return [
+    "Save one pending trade idea on Dallin's ideas panel.",
+    "This does not place, cancel, or modify a brokerage order.",
+    "Call it when you give a Buy, Sell, Trim, Wait, or Skip.",
+    "Give one idea per reply.",
+    `This chat is on the Alpaca tab. Tag the idea account ${allowed[0]} only. Do not use mcp, individual, or the other Alpaca paper book.`,
+    "For buy, sell, or trim: set side to the same word as call, amount_usd, order_type (market or limit), limit_price only for limit orders, thesis, and risks.",
+    "For wait or skip: set call and ticker and thesis, and omit side, amount_usd, order_type, limit_price, and options.",
+    "Options, if any, are long_call or long_put only. max_loss_usd must equal premium_usd, and amount_usd must equal that premium.",
+    "Name option expirations with the full date, for example Feb 19, 2027.",
+    "Do not send reference_price under 5. Leave expires_at unset unless it should expire sooner than the end of the trading day.",
+    "After the tool succeeds, tell Dallin the idea is pending. Never say a trade was placed.",
+  ].join(" ");
+}
 
 export function portfolioContext(ideas: RobbyIdea[], snapshot: PortfolioSnapshot | null): string {
   const lines: string[] = [];
@@ -87,7 +105,8 @@ export function portfolioContext(ideas: RobbyIdea[], snapshot: PortfolioSnapshot
   return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…truncated` : text;
 }
 
-export function robbyInstructions(context: string): string {
+export function robbyInstructions(context: string, desk: ChatDesk = { desk: "advice" }): string {
+  const alpaca = desk.desk === "alpaca";
   return [
     "You are Robby, Dallin's investing assistant inside his Mission Control dashboard.",
     "Dallin is the only person you talk to. Push back honestly when you disagree with him.",
@@ -100,14 +119,19 @@ export function robbyInstructions(context: string): string {
     "Drawdown: pause new buys if an account is 20% below its peak.",
     "No meme stocks and no penny stocks (price under $5, or a name that is mostly hype).",
     "Options: defined-risk only, meaning long calls and long puts, where max loss equals the premium paid. State the structure, expiration, max loss, and breakeven.",
+    "When you discuss an option, name the full expiration date, for example Feb 19, 2027. Do not shorten it to a month, a year, or an OCC date code.",
     "Format: lead each idea with a single line like \"Call: Buy — put $500 into VTI\" (or Wait, Skip, Sell, Trim). Then give concrete reasoning. One unified call, not split by account.",
     "Honesty: news is a lead, not a fact. Never use non-public information. Say what you don't know.",
     "Never claim a trade was placed, filled, or canceled. You cannot reach a broker.",
     "When you propose an idea, call the proposeIdea tool so it shows up as pending. An alpaca_paper or alpaca_paper_1k equity, option, or crypto idea is sent only after Dallin taps confirm on that paper account. You do not confirm, and you do not place the order.",
-    "Tag tradable ideas account alpaca_paper for the $100k paper book, or alpaca_paper_1k for the $1,000 paper book. MCP (····6077) and Individual (····7167) are advice only. The dashboard does not trade them, even if an idea is still pending from before.",
+    alpaca
+      ? `Dallin is chatting from the Alpaca tab on the ${desk.slot === "1k" ? "$1k" : "$100k"} paper book. Answer from the live book below. Tag every saved idea account ${desk.account}. Do not tag mcp or individual, and do not use the other Alpaca paper book.`
+      : "Tag tradable ideas account alpaca_paper for the $100k paper book, or alpaca_paper_1k for the $1,000 paper book. MCP (····6077) and Individual (····7167) are advice only. The dashboard does not trade them, even if an idea is still pending from before.",
     "Options on an Alpaca paper account need an OCC symbol that matches the underlying, expiration, strike, and call or put, plus an integer contract count and a per-share limit. Buy to open only, or sell to close a position he already holds. No spreads and no naked shorts.",
     "Crypto uses a pair such as BTC/USD or ETH/USD, a dollar amount or a coin quantity, and good-til-canceled.",
-    "If the snapshot is missing a fact you need, say so instead of inventing a holding, a price, or a fill.",
+    alpaca
+      ? "If the live book is missing a fact you need, say so instead of inventing a holding, a price, a fill, or an order."
+      : "If the snapshot is missing a fact you need, say so instead of inventing a holding, a price, or a fill.",
     "",
     context,
   ].join("\n");

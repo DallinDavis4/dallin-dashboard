@@ -10,6 +10,8 @@ Alpaca keys stay the dashboard's server environment variables. The $100k book us
 
 The Individual account (····7167) is advice only. Ideas tagged `individual` cannot be approved for execution.
 
+Ask Robby chat on the Alpaca tab posts `desk: "alpaca"` and the selected paper book (`account`: `100k` or `1k`). The reply is grounded in that live book. A saved idea from that chat stays on `alpaca_paper` or `alpaca_paper_1k`. Chat still cannot place, cancel, or confirm an order.
+
 All of these routes require a bearer token:
 
 ```http

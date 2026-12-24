@@ -255,6 +255,7 @@ test("chat instructions keep the standing rules and do not invent a book", () =>
   assert.match(text, /long calls and long puts/);
   assert.match(text, /No portfolio snapshot/);
   assert.match(text, /Individual \(····7167\) are advice only/);
+  assert.match(text, /Feb 19, 2027/);
 });
 
 async function filesUnder(dir: string): Promise<string[]> {
