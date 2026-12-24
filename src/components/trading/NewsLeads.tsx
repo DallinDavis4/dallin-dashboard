@@ -148,8 +148,8 @@ export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
       // Alpaca headlines load on every tab; without a picked book they use the default paper account's keys.
       const [movers, alpaca, feeds] = await Promise.all([
         readJson<MoversBody>("/api/trading/alphavantage/movers"),
-        readJson<AlpacaNewsBody>(slot ? withAccountQuery("/api/trading/news", slot) : "/api/trading/news"),
-        readJson<FeedsBody>(slot ? withAccountQuery("/api/trading/feeds", slot) : "/api/trading/feeds"),
+        readJson<AlpacaNewsBody>(slot ? withAccountQuery("/api/trading/news", slot) : "/api/trading/news?book=robinhood"),
+        readJson<FeedsBody>(slot ? withAccountQuery("/api/trading/feeds", slot) : "/api/trading/feeds?book=robinhood"),
       ]);
       const feedsOk = feeds.status < 400;
       const alpacaNews = alpaca.status < 400 ? (alpaca.body.news ?? []) : [];

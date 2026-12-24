@@ -3,7 +3,7 @@ import { resolveAlpacaSlot } from "@/lib/alpaca-accounts";
 import { getPositions, hasAlpaca, withAlpacaSlot } from "@/lib/alpaca";
 import { getMarketNews, getSecFilings } from "@/lib/feeds";
 import { guard } from "@/lib/trading-route";
-import { getWatchlist } from "@/lib/watchlist";
+import { getRobinhoodHoldings, getWatchlist, wantsRobinhood } from "@/lib/watchlist";
 
 /** Owner session. Free public feeds for News & Leads: market headlines (RSS) and SEC filings. Read only. */
 export async function GET(req: Request) {
@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   if (!picked.ok) return NextResponse.json({ error: picked.error }, { status: 400 });
 
   const watchlist = await getWatchlist();
-  const holdings = await withAlpacaSlot(picked.slot, async () => {
+  const holdings = wantsRobinhood(req) ? await getRobinhoodHoldings() : await withAlpacaSlot(picked.slot, async () => {
     if (!hasAlpaca()) return [] as string[];
     try {
       // Options and crypto have no SEC filer; keep plain stock tickers only.
