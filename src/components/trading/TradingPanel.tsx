@@ -19,7 +19,8 @@ import { cn } from "@/lib/utils";
 import { MarketChart } from "./MarketChart";
 import { NewsFeed } from "./NewsFeed";
 import { getPaperIdeasOpen, getPaperIdeasOpenServer, subscribePaperIdeasOpen } from "./paperIdeasOpen";
-import { HoldingDetail, HoldingsList, PortfolioHero, signed, tone } from "./PortfolioView";
+import { HoldingDetail, HoldingsList, PortfolioHero, PortfolioMascot, signed, tone } from "./PortfolioView";
+import { RobbyFigure } from "./RobbyFigure";
 
 const field =
   "w-full rounded-sm border border-edge bg-black/30 px-3 py-2 font-mono text-sm text-ink outline-none focus:border-cyan/70 focus:ring-1 focus:ring-cyan/40";
@@ -99,16 +100,18 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
             className={cn(
               "order-1 grid min-w-0 items-start gap-4 xl:order-none",
               // Side-by-side only once the chart still has room for the account value and range tabs.
-              book && "min-[1400px]:grid-cols-[minmax(420px,1fr)_minmax(240px,300px)]",
+              book && "min-[1400px]:grid-cols-[minmax(420px,1fr)_minmax(280px,340px)]",
             )}
           >
-            <div ref={topRef} className="min-w-0 scroll-mt-4 space-y-2">
+            <div ref={topRef} className={cn("min-w-0 scroll-mt-4", book && !held ? "contents" : "space-y-2")}>
               {!data ? (
-                <div className="glass hud p-4 text-sm text-ink-faint">
+                <div className="glass hud space-y-3 p-4 text-sm text-ink-faint">
+                  <RobbyFigure dayPl={null} status="Linking" compact />
                   {error ? <span className="text-red">{error}</span> : <span className="label animate-pulse">Linking to Alpaca…</span>}
                 </div>
               ) : !book ? (
                 <div className="glass hud space-y-2 p-4">
+                  <RobbyFigure dayPl={null} status="Waiting on Alpaca" compact />
                   <div className="label">Alpaca · not connected</div>
                   <p className="text-sm text-ink-dim">{data.message ?? "This Alpaca paper account is not connected."}</p>
                 </div>
@@ -136,14 +139,21 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
             </div>
 
             {book && (
-              <HoldingsList
-                positions={book.positions}
-                selected={held?.symbol ?? null}
-                onSelect={(symbol) => {
-                  setSelected(symbol);
-                  topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
-              />
+              <div className="order-2 sm:order-3 min-[1400px]:col-start-2 min-[1400px]:row-span-2 min-[1400px]:row-start-1">
+                <HoldingsList
+                  positions={book.positions}
+                  selected={held?.symbol ?? null}
+                  onSelect={(symbol) => {
+                    setSelected(symbol);
+                    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                />
+              </div>
+            )}
+            {book && !held && (
+              <div className="order-4 min-[1400px]:col-span-2">
+                <PortfolioMascot account={book.account} positions={book.positions} />
+              </div>
             )}
           </div>
 

@@ -1,25 +1,38 @@
 "use client";
 
 import { ChevronDown, ChevronLeft, RefreshCw } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, YAxis } from "recharts";
 import {
+  allocationMix,
   changeFrom,
   describeHolding,
   nextPill,
   PILL_WORDS,
   type PillMode,
   type Point,
+  positionProgress,
   RANGE_WORDS,
   RANGES,
   type Range,
+  spreadProgress,
+  weekChange,
 } from "@/lib/portfolio";
 import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
+import { groupStrategies } from "@/lib/robby/defined-risk";
+import { formatExpiry } from "@/lib/robby/idea-display";
 import { type PositionRow, usd } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
+import { AllocationRing } from "./AllocationRing";
+import { GlassTabs } from "./GlassTabs";
+import { Odometer } from "./Odometer";
+import { PlMeter } from "./PlMeter";
+import { RobbyFigure } from "./RobbyFigure";
+import { TiltCard } from "./TiltCard";
 
-const UP = "#00A804";
-const DOWN = "#D93A00";
+const UP = "#2bff88";
+const DOWN = "#ff4d6d";
 
 export const signed = (n: number) => `${n >= 0 ? "+" : "−"}${usd(Math.abs(n))}`;
 export const pctText = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n * 100).toFixed(2)}%`;
@@ -75,27 +88,77 @@ function HoverReport({ active, point, onHover }: { active: boolean; point: Point
   return null;
 }
 
-function LineChart({ points, base, up, onHover }: { points: Point[]; base: number | null; up: boolean; onHover: (p: Point | null) => void }) {
-  const color = up ? UP : DOWN;
+function ChartTooltip({
+  active,
+  payload,
+  range,
+  onHover,
+}: {
+  active?: boolean;
+  payload?: { payload?: Point }[];
+  range: Range;
+  onHover: (p: Point | null) => void;
+}) {
+  const point = (payload?.[0]?.payload as Point | undefined) ?? null;
   return (
-    <div className="h-56 w-full touch-pan-y sm:h-64" onMouseLeave={() => onHover(null)} onTouchEnd={() => onHover(null)}>
+    <>
+      <HoverReport active={Boolean(active)} point={point} onHover={onHover} />
+      {active && point ? (
+        <div className="rounded-xl border border-white/15 bg-[rgba(8,12,24,0.82)] px-3 py-2 shadow-[0_12px_24px_-16px_rgba(0,0,0,0.9)] backdrop-blur-md">
+          <div className="text-[11px] text-ink-dim">{whenText(point.t, range)}</div>
+          <div className="text-[14px] font-semibold tabular-nums text-ink">{usd(point.v)}</div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function PulseDot({ cx, cy, color }: { cx?: number; cy?: number; color: string }) {
+  if (cx == null || cy == null) return null;
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r="7" fill={color} opacity="0.22" className="origin-center animate-chart-pulse" style={{ transformBox: "fill-box", transformOrigin: "center" }} />
+      <circle cx={cx} cy={cy} r="3.5" fill={color} stroke="#071018" strokeWidth="1.5" />
+    </g>
+  );
+}
+
+function LineChart({
+  points,
+  base,
+  up,
+  range,
+  onHover,
+}: {
+  points: Point[];
+  base: number | null;
+  up: boolean;
+  range: Range;
+  onHover: (p: Point | null) => void;
+}) {
+  const color = up ? UP : DOWN;
+  const reduce = useReducedMotion();
+  const last = points.length - 1;
+  return (
+    <div className="h-36 w-full touch-pan-y sm:h-48" onMouseLeave={() => onHover(null)} onTouchEnd={() => onHover(null)}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={points} margin={{ top: 8, right: 0, bottom: 8, left: 0 }}>
+        <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
           <defs>
             <linearGradient id={`pf-fill-${up ? "up" : "down"}`} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.18} />
+              <stop offset="0%" stopColor={color} stopOpacity={0.32} />
               <stop offset="100%" stopColor={color} stopOpacity={0} />
             </linearGradient>
           </defs>
           <YAxis hide domain={["dataMin", "dataMax"]} />
           {base !== null && <ReferenceLine y={base} stroke="#9aa5b1" strokeDasharray="2 4" ifOverflow="extendDomain" />}
           <Tooltip
-            cursor={{ stroke: "#9aa5b1", strokeWidth: 1 }}
+            cursor={{ stroke: "rgba(219,231,255,0.45)", strokeWidth: 1, strokeDasharray: "3 4" }}
             isAnimationActive={false}
             content={(props) => (
-              <HoverReport
+              <ChartTooltip
                 active={Boolean(props.active)}
-                point={((props.payload?.[0] as { payload?: Point } | undefined)?.payload as Point | undefined) ?? null}
+                payload={props.payload as unknown as { payload?: Point }[] | undefined}
+                range={range}
                 onHover={onHover}
               />
             )}
@@ -104,10 +167,11 @@ function LineChart({ points, base, up, onHover }: { points: Point[]; base: numbe
             type="monotone"
             dataKey="v"
             stroke={color}
-            strokeWidth={2}
+            strokeWidth={2.2}
             fill={`url(#pf-fill-${up ? "up" : "down"})`}
-            isAnimationActive={false}
-            dot={false}
+            isAnimationActive={!reduce}
+            animationDuration={420}
+            dot={(props) => (props.index === last ? <PulseDot key="last" cx={props.cx} cy={props.cy} color={color} /> : <g key={props.index} />)}
             activeDot={{ r: 4, fill: color, stroke: "#ffffff", strokeWidth: 2 }}
           />
         </AreaChart>
@@ -116,36 +180,36 @@ function LineChart({ points, base, up, onHover }: { points: Point[]; base: numbe
   );
 }
 
-function RangeTabs({ value, onChange, up }: { value: Range; onChange: (r: Range) => void; up: boolean }) {
+function RangeTabs({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   return (
-    <div role="tablist" aria-label="Chart range" className="grid grid-cols-6 gap-1 border-b border-edge pb-2 sm:flex">
-      {RANGES.map((r) => (
-        <button
-          key={r}
-          type="button"
-          role="tab"
-          aria-selected={value === r}
-          onClick={() => onChange(r)}
-          className={cn(
-            "rounded-full px-1 py-1.5 text-[13px] font-semibold transition sm:min-w-12 sm:px-3",
-            value === r ? (up ? "bg-green/10 text-green" : "bg-red/10 text-red") : "text-ink-dim hover:bg-black/5 hover:text-ink",
-          )}
-        >
-          {r}
-        </button>
-      ))}
-    </div>
+    <GlassTabs
+      id="chart-range"
+      label="Chart range"
+      value={value}
+      onChange={onChange}
+      options={RANGES.map((r) => ({ id: r, label: r }))}
+      className="mt-1"
+    />
   );
 }
 
 function ChartBody({ points, error, children }: { points: Point[] | null; error: string | null; children: ReactNode }) {
-  if (error && !points) return <p className="grid h-56 place-items-center text-sm text-red sm:h-64">{error}</p>;
-  if (!points) return <div className="grid h-56 place-items-center text-sm text-ink-faint sm:h-64 animate-pulse">Loading chart…</div>;
-  if (points.length < 2) return <p className="grid h-56 place-items-center text-sm text-ink-faint sm:h-64">No history for this range yet.</p>;
+  if (error && !points) return <p className="grid h-36 place-items-center text-sm text-red sm:h-48">{error}</p>;
+  if (!points) return <div className="grid h-36 place-items-center text-sm text-ink-faint sm:h-48 animate-pulse">Loading chart…</div>;
+  if (points.length < 2) return <p className="grid h-36 place-items-center text-sm text-ink-faint sm:h-48">No history for this range yet.</p>;
   return <>{children}</>;
 }
 
 type Account = { equity: number; day_pl: number; day_pl_pct: number; cash: number; buying_power: number };
+
+function Kpi({ label, text, toneClass }: { label: string; text: string; toneClass?: string }) {
+  return (
+    <div className="min-w-0 rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
+      <div className="label !text-[9px] whitespace-nowrap">{label}</div>
+      <Odometer text={text} className={cn("mt-1 max-w-full text-[15px] font-semibold sm:text-[16px]", toneClass ?? "text-ink")} />
+    </div>
+  );
+}
 
 /** Big account value, the change for the chosen range, and the chart under it. */
 export function PortfolioHero({
@@ -169,84 +233,100 @@ export function PortfolioHero({
   const [hover, setHover] = useState<Point | null>(null);
   const [open, setOpen] = useState(false);
   const { points, base, error } = useSeries(withAccountQuery(`/api/trading/history?range=${range}`, slot), pickHistory, range === "1D" ? 60_000 : 300_000);
+  const week = useSeries(withAccountQuery("/api/trading/history?range=1W", slot), pickHistory, 300_000);
 
   const value = hover?.v ?? account.equity;
   const change =
     hover || range !== "1D" ? changeFrom(range === "1D" ? base : (points?.[0]?.v ?? null), value) : { amount: account.day_pl, pct: account.day_pl_pct };
   const up = (change?.amount ?? 0) >= 0;
+  const weekPl = weekChange(week.points, account.equity);
+  const mix = allocationMix(positions, account.cash);
   const invested = positions.reduce((n, p) => n + p.market_value, 0);
   const openPl = positions.reduce((n, p) => n + p.unrealized_pl, 0);
+  const glow = account.day_pl > 0 ? "up" : account.day_pl < 0 ? "down" : "flat";
 
   return (
-    <div className="glass hud p-4 sm:p-5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="label">Investing</span>
-          <span
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-              mode === "live" ? "border-red/50 text-red" : "border-amber/50 text-amber",
-            )}
-          >
-            {mode === "live" ? "Live" : "Paper"}
-          </span>
-          <span className={cn("text-[12px]", marketOpen ? "text-green" : "text-ink-faint")}>{marketOpen ? "Market open" : "Market closed"}</span>
-        </div>
-        <button type="button" onClick={onRefresh} className="text-ink-faint hover:text-ink" aria-label="Refresh trading data">
-          <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-        </button>
-      </div>
+    <>
+      <TiltCard glow={glow} className="order-1 p-3 sm:p-5 min-[1400px]:col-start-1">
+        <div className="relative z-10">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="label">Investing</span>
+              <span
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                  mode === "live" ? "border-red/50 text-red" : "border-amber/50 text-amber",
+                )}
+              >
+                {mode === "live" ? "Live" : "Paper"}
+              </span>
+              <span className={cn("text-[12px]", marketOpen ? "text-green" : "text-ink-faint")}>{marketOpen ? "Market open" : "Market closed"}</span>
+            </div>
+            <button type="button" onClick={onRefresh} className="text-ink-faint hover:text-ink" aria-label="Refresh trading data">
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+            </button>
+          </div>
 
-      <div className="mt-2" aria-live="polite">
-        <div className="text-[34px] leading-tight font-semibold tabular-nums text-ink sm:text-[40px]">{usd(value)}</div>
-        <div className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", change ? tone(change.amount) : "text-ink-faint")}>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-3" aria-live="polite">
+            <Kpi label="Equity" text={usd(value)} />
+            <Kpi label="Today's P/L" text={signed(account.day_pl)} toneClass={tone(account.day_pl)} />
+            <Kpi label="Week P/L" text={weekPl ? signed(weekPl.amount) : "—"} toneClass={weekPl ? tone(weekPl.amount) : "text-ink-faint"} />
+            <Kpi label="Cash" text={usd(account.cash)} />
+          </div>
+
+          <div className="mt-2 hidden flex-wrap items-center justify-between gap-3 xl:flex">
+            <RobbyFigure dayPl={account.day_pl} status={account.day_pl >= 0 ? "Green day" : "Red day"} compact />
+            <AllocationRing stocks={mix.stocks} spreads={mix.spreads} cash={mix.cash} />
+          </div>
+        </div>
+      </TiltCard>
+
+      <div className="glass hud order-3 p-3 sm:order-2 sm:p-5 min-[1400px]:col-start-1 min-[1400px]:row-start-2">
+        <div className={cn("text-[13px] font-semibold tabular-nums sm:text-[15px]", change ? tone(change.amount) : "text-ink-faint")}>
           {change ? `${signed(change.amount)} (${pctText(change.pct)})` : "—"}{" "}
           <span className="font-normal text-ink-dim">{hover ? whenText(hover.t, range) : RANGE_WORDS[range]}</span>
         </div>
+        <div className="mt-2">
+          <ChartBody points={points} error={error}>
+            <LineChart points={points ?? []} base={range === "1D" ? base : null} up={up} range={range} onHover={setHover} />
+          </ChartBody>
+          <RangeTabs
+            value={range}
+            onChange={(r) => {
+              setHover(null);
+              setRange(r);
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="mt-1 hidden w-full items-center justify-between py-3 text-left xl:flex"
+        >
+          <span className="text-[15px] font-semibold text-ink">Buying power</span>
+          <span className="flex items-center gap-2 text-[15px] tabular-nums text-ink">
+            {usd(account.buying_power)}
+            <ChevronDown className={cn("size-4 text-ink-faint transition", open && "rotate-180")} />
+          </span>
+        </button>
+        {open && (
+          <dl className="hidden grid-cols-2 gap-3 border-t border-white/10 pt-3 sm:grid-cols-4 xl:grid">
+            {[
+              ["Cash", usd(account.cash), "text-ink"],
+              ["Invested", usd(invested), "text-ink"],
+              ["Open return", signed(openPl), tone(openPl)],
+              ["Today", signed(account.day_pl), tone(account.day_pl)],
+            ].map(([k, v, c]) => (
+              <div key={k}>
+                <dt className="text-[12px] text-ink-dim">{k}</dt>
+                <dd className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", c)}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </div>
-
-      <div className="mt-3">
-        <ChartBody points={points} error={error}>
-          <LineChart points={points ?? []} base={range === "1D" ? base : null} up={up} onHover={setHover} />
-        </ChartBody>
-        <RangeTabs
-          value={range}
-          up={up}
-          onChange={(r) => {
-            setHover(null);
-            setRange(r);
-          }}
-        />
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="mt-1 flex w-full items-center justify-between py-3 text-left"
-      >
-        <span className="text-[15px] font-semibold text-ink">Buying power</span>
-        <span className="flex items-center gap-2 text-[15px] tabular-nums text-ink">
-          {usd(account.buying_power)}
-          <ChevronDown className={cn("size-4 text-ink-faint transition", open && "rotate-180")} />
-        </span>
-      </button>
-      {open && (
-        <dl className="grid grid-cols-2 gap-3 border-t border-edge pt-3 sm:grid-cols-4">
-          {[
-            ["Cash", usd(account.cash), "text-ink"],
-            ["Invested", usd(invested), "text-ink"],
-            ["Open return", signed(openPl), tone(openPl)],
-            ["Today", signed(account.day_pl), tone(account.day_pl)],
-          ].map(([k, v, c]) => (
-            <div key={k}>
-              <dt className="text-[12px] text-ink-dim">{k}</dt>
-              <dd className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", c)}>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -265,6 +345,68 @@ function pillValue(p: PositionRow, mode: PillMode): { text: string; n: number } 
   }
 }
 
+function PositionRowButton({
+  title,
+  subtitle,
+  meter,
+  meterLabel,
+  meterTone,
+  pill,
+  selected,
+  onSelect,
+}: {
+  title: string;
+  subtitle: string;
+  meter: number;
+  meterLabel: string;
+  meterTone: "up" | "down" | "flat";
+  pill: { text: string; n: number };
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.li initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28 }}>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={selected}
+        className={cn(
+          "-mx-2 flex w-[calc(100%+1rem)] flex-col gap-1 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/[0.04]",
+          selected && "bg-white/[0.06]",
+        )}
+      >
+        <span className="flex items-center justify-between gap-3">
+          <span className="min-w-0">
+            <span className="block truncate text-[15px] font-semibold text-ink">{title}</span>
+            <span className="block text-[11px] leading-snug text-ink-dim sm:text-[12px]">{subtitle}</span>
+          </span>
+          <span
+            className={cn(
+              "shrink-0 rounded-md px-2.5 py-1.5 text-[13px] font-semibold tabular-nums text-white",
+              pill.n < 0 ? "bg-red" : pill.n > 0 ? "bg-green text-[#06210f]" : "bg-ink-faint",
+            )}
+          >
+            {pill.text}
+          </span>
+        </span>
+        <PlMeter value={meter} tone={meterTone} label={meterLabel} />
+      </button>
+    </motion.li>
+  );
+}
+
+/** Robby and the allocation ring, shown under positions on smaller screens so the chart stays at the top. */
+export function PortfolioMascot({ account, positions }: { account: Account; positions: PositionRow[] }) {
+  const mix = allocationMix(positions, account.cash);
+  return (
+    <div className="glass hud flex flex-wrap items-center justify-between gap-3 p-4 xl:hidden">
+      <RobbyFigure dayPl={account.day_pl} status={account.day_pl >= 0 ? "Green day" : "Red day"} compact />
+      <AllocationRing stocks={mix.stocks} spreads={mix.spreads} cash={mix.cash} />
+    </div>
+  );
+}
+
 /** Positions split into stocks and options; each row opens its detail. */
 export function HoldingsList({
   positions,
@@ -276,67 +418,109 @@ export function HoldingsList({
   onSelect: (symbol: string) => void;
 }) {
   const [pill, setPill] = useState<PillMode>("price");
-  const groups = useMemo(() => {
+  const grouped = useMemo(() => {
+    const strategies = groupStrategies(positions);
+    const claimed = new Set(strategies.flatMap((group) => group.legs.map((leg) => leg.symbol.toUpperCase())));
     const sorted = [...positions].sort((a, b) => Math.abs(b.market_value) - Math.abs(a.market_value));
-    const rows = sorted.map((p) => ({ p, h: describeHolding(p) }));
-    return [
-      { name: "Stocks", rows: rows.filter((r) => r.h.kind === "stock") },
-      { name: "Options", rows: rows.filter((r) => r.h.kind === "option") },
-    ].filter((g) => g.rows.length > 0);
+    const rows = sorted.filter((p) => !claimed.has(p.symbol.toUpperCase())).map((p) => ({ p, h: describeHolding(p) }));
+    return {
+      stocks: rows.filter((r) => r.h.kind === "stock"),
+      options: rows.filter((r) => r.h.kind === "option"),
+      strategies,
+    };
   }, [positions]);
 
+  const empty = grouped.stocks.length === 0 && grouped.options.length === 0 && grouped.strategies.length === 0;
+
   return (
-    <div className="glass hud p-4" aria-label="Your positions">
+    <div className="glass hud p-3 sm:p-4" aria-label="Your positions">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[17px] font-semibold text-ink">Positions</span>
         <button
           type="button"
           onClick={() => setPill(nextPill)}
-          className="rounded-full border border-edge px-2.5 py-1 text-[12px] font-semibold text-ink-dim hover:text-ink"
+          className="rounded-full border border-white/12 px-2.5 py-1 text-[12px] font-semibold text-ink-dim hover:text-ink"
           aria-label={`Showing ${PILL_WORDS[pill]}. Tap to change.`}
         >
           {PILL_WORDS[pill]}
         </button>
       </div>
-      {groups.length === 0 ? (
+      {empty ? (
         <p className="mt-3 text-sm text-ink-faint">No open positions.</p>
       ) : (
-        groups.map((g) => (
-          <div key={g.name} className="mt-3">
-            <div className="border-b border-edge pb-1.5 text-[13px] font-semibold text-ink-dim">{g.name}</div>
-            <ul>
-              {g.rows.map(({ p, h }) => {
-                const v = pillValue(p, pill);
-                return (
-                  <li key={p.symbol}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(p.symbol)}
-                      aria-current={selected === p.symbol}
-                      className={cn(
-                        "-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition hover:bg-black/[0.04]",
-                        selected === p.symbol && "bg-black/[0.05]",
-                      )}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-[15px] font-semibold text-ink">{h.title}</span>
-                        <span className="block truncate text-[12px] text-ink-dim">{h.subtitle}</span>
-                      </span>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-md px-2.5 py-1.5 text-[13px] font-semibold tabular-nums text-white",
-                          v.n < 0 ? "bg-red" : v.n > 0 ? "bg-green" : "bg-ink-faint",
-                        )}
-                      >
-                        {v.text}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))
+        <>
+          {grouped.stocks.length > 0 && (
+            <div className="mt-3">
+              <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Stocks</div>
+              <ul>
+                {grouped.stocks.map(({ p, h }) => {
+                  const v = pillValue(p, pill);
+                  return (
+                    <PositionRowButton
+                      key={p.symbol}
+                      title={h.title}
+                      subtitle={h.subtitle}
+                      meter={positionProgress(p.unrealized_plpc)}
+                      meterLabel={`${h.title} total return`}
+                      meterTone={p.unrealized_pl > 0 ? "up" : p.unrealized_pl < 0 ? "down" : "flat"}
+                      pill={v}
+                      selected={selected === p.symbol}
+                      onSelect={() => onSelect(p.symbol)}
+                    />
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {grouped.strategies.length > 0 && (
+            <div className="mt-3">
+              <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Option spreads</div>
+              <ul>
+                {grouped.strategies.map((group) => {
+                  const expirations = [...new Set(group.legs.map((leg) => leg.expiration).filter((d): d is string => Boolean(d)))].sort();
+                  const lead = group.legs.find((leg) => leg.right !== "stock")?.symbol ?? group.legs[0]?.symbol ?? group.underlying;
+                  const progress = spreadProgress(group.unrealized_pl_usd, group.max_loss_usd, group.max_profit_usd);
+                  return (
+                    <PositionRowButton
+                      key={group.id}
+                      title={`${group.underlying} ${group.label}`}
+                      subtitle={`${expirations.map(formatExpiry).join(" / ") || "Open"} · max loss ${group.max_loss_usd == null ? "—" : usd(group.max_loss_usd)} · max profit ${group.max_profit_usd == null ? "Unlimited" : usd(group.max_profit_usd)}`}
+                      meter={progress}
+                      meterLabel={`${group.label} progress from max loss to max profit`}
+                      meterTone={group.unrealized_pl_usd > 0 ? "up" : group.unrealized_pl_usd < 0 ? "down" : "flat"}
+                      pill={{ text: signed(group.unrealized_pl_usd), n: group.unrealized_pl_usd }}
+                      selected={selected === lead}
+                      onSelect={() => onSelect(lead)}
+                    />
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {grouped.options.length > 0 && (
+            <div className="mt-3">
+              <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Options</div>
+              <ul>
+                {grouped.options.map(({ p, h }) => {
+                  const v = pillValue(p, pill);
+                  return (
+                    <PositionRowButton
+                      key={p.symbol}
+                      title={h.title}
+                      subtitle={h.subtitle}
+                      meter={positionProgress(p.unrealized_plpc)}
+                      meterLabel={`${h.title} total return`}
+                      meterTone={p.unrealized_pl > 0 ? "up" : p.unrealized_pl < 0 ? "down" : "flat"}
+                      pill={v}
+                      selected={selected === p.symbol}
+                      onSelect={() => onSelect(p.symbol)}
+                    />
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -386,8 +570,9 @@ export function HoldingDetail({
         <ChevronLeft className="size-4" /> Portfolio
       </button>
       <div className="mt-2 text-[15px] font-semibold text-ink-dim">{h.title}</div>
+      {!isStock && <div className="text-[12px] text-ink-dim">{h.subtitle}</div>}
       <div aria-live="polite">
-        <div className="text-[34px] leading-tight font-semibold tabular-nums text-ink sm:text-[40px]">{usd(headline)}</div>
+        <Odometer text={usd(headline)} className="text-[34px] leading-tight font-semibold text-ink sm:text-[40px]" />
         <div className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", change ? tone(change.amount) : "text-ink-faint")}>
           {change ? `${signed(change.amount)} (${pctText(change.pct)})` : "—"}{" "}
           <span className="font-normal text-ink-dim">{isStock && hover ? whenText(hover.t, range) : isStock ? RANGE_WORDS[range] : "Today"}</span>
@@ -404,11 +589,10 @@ export function HoldingDetail({
       )}
       <div className="mt-2">
         <ChartBody points={points} error={error}>
-          <LineChart points={points ?? []} base={null} up={up} onHover={setHover} />
+          <LineChart points={points ?? []} base={null} up={up} range={range} onHover={setHover} />
         </ChartBody>
         <RangeTabs
           value={range}
-          up={up}
           onChange={(r) => {
             setHover(null);
             setRange(r);
@@ -427,7 +611,7 @@ export function HoldingDetail({
           ["Total return", `${signed(position.unrealized_pl)} (${pctText(position.unrealized_plpc)})`, tone(position.unrealized_pl)],
           ["Cost basis", usd(cost), "text-ink"],
         ].map(([k, v, c]) => (
-          <div key={k} className="border-t border-edge pt-2">
+          <div key={k} className="border-t border-white/10 pt-2">
             <dt className="text-[12px] text-ink-dim">{k}</dt>
             <dd className={cn("mt-0.5 text-[15px] font-semibold tabular-nums", c)}>{v}</dd>
           </div>
@@ -437,4 +621,3 @@ export function HoldingDetail({
     </div>
   );
 }
-

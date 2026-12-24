@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { robbyAccountForSlot, SLOT_LABEL, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import { accountLabel, accountTradable, isAlpacaPaperAccount } from "@/lib/robby/accounts";
@@ -26,6 +26,7 @@ import type { AccountSnapshot, PortfolioSnapshot, RobbyIdea, RobbyState } from "
 import { cn } from "@/lib/utils";
 import { getPaperIdeasOpen, getPaperIdeasOpenServer, setPaperIdeasOpen, subscribePaperIdeasOpen } from "./paperIdeasOpen";
 import { RobbyChat } from "./RobbyChat";
+import { RobbyFigure } from "./RobbyFigure";
 
 const BADGE_TONE: Record<string, string> = {
   Idea: "border-amber/50 bg-amber/10 text-amber",
@@ -35,6 +36,12 @@ const BADGE_TONE: Record<string, string> = {
   Failed: "border-red/50 bg-red/10 text-red",
   Expired: "border-edge text-ink-faint",
 };
+
+function robinhoodDayTone(state: RobbyState | null): number | null {
+  const account = state?.snapshot?.accounts.find((row) => row.account === "mcp" || row.account === "individual");
+  if (!account?.peak_equity_usd) return null;
+  return account.equity_usd - account.peak_equity_usd;
+}
 
 async function readError(res: Response): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -148,9 +155,14 @@ function IdeaCard({
   const size = sizeLine(idea);
   const price = priceLine(idea);
   const actionTone = idea.call === "buy" ? "text-green" : idea.call === "sell" || idea.call === "trim" ? "text-red" : "text-ink";
+  const reduce = useReducedMotion();
 
   return (
-    <article className={cn("rounded-sm border border-edge/80 bg-black/20 p-3", muted && "opacity-70")}>
+    <motion.article
+      initial={reduce ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: muted ? 0.7 : 1, y: 0 }}
+      className="rounded-2xl border border-white/10 bg-black/20 p-3"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span className={cn("rounded-sm border px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] uppercase", BADGE_TONE[badge])}>
           {badge}
@@ -205,7 +217,7 @@ function IdeaCard({
           )}
         </div>
       )}
-    </article>
+    </motion.article>
   );
 }
 
@@ -287,7 +299,7 @@ function ConfirmDialog({
         if (event.target === event.currentTarget && !busy) onClose();
       }}
     >
-      <motion.div initial={{ y: 16 }} animate={{ y: 0 }} exit={{ y: 16 }} className="rh-keep-dark glass hud w-full max-w-md space-y-4 !bg-[#070b16]/95 p-5">
+      <motion.div initial={{ y: 16 }} animate={{ y: 0 }} exit={{ y: 16 }} className="glass hud w-full max-w-md space-y-4 !bg-[#070b16]/95 p-5">
         <div className="flex items-center justify-between gap-2">
           <div id={titleId} className="label">
             Confirm order
@@ -370,6 +382,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
   const [closedOpen, setClosedOpen] = useState(false);
   const ideasOpen = useSyncExternalStore(subscribePaperIdeasOpen, getPaperIdeasOpen, getPaperIdeasOpenServer);
   const panelId = useId();
+  const reduce = useReducedMotion();
 
   const load = useCallback(async () => {
     const res = await fetch("/api/robby/state", { cache: "no-store" });
@@ -458,10 +471,15 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
     <section className="space-y-4" aria-label="Robby">
       {lane === "advice" && (
         <div className="glass hud p-4">
-          <div className="label">Robby</div>
-          <p className="mt-2 text-sm text-ink-dim">
-            Advice for the MCP and Individual accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="label">Robby</div>
+              <p className="mt-2 text-sm text-ink-dim">
+                Advice for the MCP and Individual accounts. These ideas are not sent to Alpaca. Paper orders are confirmed on the Alpaca tab.
+              </p>
+            </div>
+            <RobbyFigure dayPl={robinhoodDayTone(state)} status="Watching Robinhood" />
+          </div>
         </div>
       )}
       {error && <p className="text-sm text-red">{error}</p>}
@@ -521,7 +539,17 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
               </div>
             )}
             {lane === "paper" ? (
-              <div id={panelId} hidden={collapsed} className="space-y-4">
+              <AnimatePresence initial={false}>
+                {!collapsed && (
+              <motion.div
+                id={panelId}
+                key="paper-ideas-body"
+                initial={reduce ? false : { height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={reduce ? undefined : { height: 0, opacity: 0 }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-4 overflow-hidden"
+              >
                 <p className="text-sm text-ink-dim">
                   Ideas wait for your review. Actioned trades are orders already sent on the Alpaca {SLOT_LABEL[slot]} paper account.
                 </p>
@@ -583,7 +611,9 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
                     )}
                   </>
                 )}
-              </div>
+              </motion.div>
+                )}
+              </AnimatePresence>
             ) : (
               <>
                 {adviceOpen.length === 0 && <p className="text-sm text-ink-faint">No advice.</p>}

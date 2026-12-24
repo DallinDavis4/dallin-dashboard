@@ -29,7 +29,7 @@ export function StatusBar({
   const clock = now ? mtClock(now) : null;
 
   return (
-    <header className="glass hud flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3">
+    <header className="glass hud flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 sm:gap-x-8 sm:gap-y-3 sm:px-5 sm:py-3">
       <div className="flex items-center gap-3">
         <Satellite className="size-5 text-cyan" strokeWidth={1.5} aria-hidden />
         <div>
@@ -38,17 +38,17 @@ export function StatusBar({
         </div>
       </div>
 
-      <div className="flex items-baseline gap-3" aria-label="Mountain Time">
-        <span className="font-mono text-2xl tabular-nums text-cyan [text-shadow:0_0_18px_rgba(60,242,255,0.45)]" suppressHydrationWarning>
+      <div className="flex items-baseline gap-2 sm:gap-3" aria-label="Mountain Time">
+        <span className="font-mono text-lg tabular-nums text-cyan [text-shadow:0_0_18px_rgba(60,242,255,0.45)] sm:text-2xl" suppressHydrationWarning>
           {clock ? clock.time : "--:--:--"}
         </span>
         <span className="font-display text-xs tracking-[0.2em] text-cyan" suppressHydrationWarning>
           {clock?.period}
         </span>
-        <span className="label">{now ? `${mtDate(new Date(now))} · MT` : "MT"}</span>
+        <span className="label hidden sm:inline">{now ? `${mtDate(new Date(now))} · MT` : "MT"}</span>
       </div>
 
-      <div className="ml-auto flex flex-wrap items-center gap-x-7 gap-y-2">
+      <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-7">
         <Stat label="Agents online">
           <span className="text-violet">{now ? online.length : "–"}</span>
           <span className="text-ink-faint">/{agents.length}</span>

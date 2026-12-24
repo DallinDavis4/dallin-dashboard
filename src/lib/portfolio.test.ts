@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeFrom, describeHolding, historyPoints, nextPill } from "./portfolio";
+import { allocationMix, changeFrom, describeHolding, historyPoints, nextPill, positionProgress, spreadProgress, weekChange } from "./portfolio";
 
 test("history drops empty slots and the unfunded zero start", () => {
   const pts = historyPoints({ timestamp: [1, 2, 3, 4, 5], equity: [0, null, 100, 0, 110] });
@@ -31,12 +31,33 @@ test("holdings read as people say them", () => {
   const opt = describeHolding({ symbol: "CSCO270416C00110500", qty: 2, side: "long" });
   assert.equal(opt.kind, "option");
   assert.equal(opt.title, "CSCO $110.50 Call");
-  assert.equal(opt.subtitle, "2 contracts · exp 4/16/27");
+  assert.equal(opt.subtitle, "2 contracts · exp Apr 16, 2027");
   assert.equal(opt.chartSymbol, "CSCO");
-  assert.equal(describeHolding({ symbol: "SPY270116P00500000", qty: -1, side: "short" }).subtitle, "1 contract short · exp 1/16/27");
+  assert.equal(describeHolding({ symbol: "SPY270116P00500000", qty: -1, side: "short" }).subtitle, "1 contract short · exp Jan 16, 2027");
 });
 
 test("the row pill cycles through its views", () => {
   assert.equal(nextPill("price"), "today");
   assert.equal(nextPill("equity"), "price");
+});
+
+test("allocation splits stocks, option value, and cash", () => {
+  assert.deepEqual(
+    allocationMix(
+      [
+        { symbol: "AAPL", market_value: 400 },
+        { symbol: "CSCO270416C00110500", market_value: -80 },
+      ],
+      120,
+    ),
+    { stocks: 400, spreads: 80, cash: 120 },
+  );
+});
+
+test("spread progress runs from max loss to max profit", () => {
+  assert.equal(spreadProgress(-200, 200, 300), 0);
+  assert.equal(spreadProgress(300, 200, 300), 1);
+  assert.equal(spreadProgress(50, 200, 300), 0.5);
+  assert.equal(positionProgress(0), 0.5);
+  assert.deepEqual(weekChange([{ t: "2026-12-17T00:00:00.000Z", v: 100 }], 110), { amount: 10, pct: 0.1 });
 });

@@ -1,4 +1,5 @@
 import { parseOcc } from "@/lib/robby/occ";
+import { formatExpiry } from "@/lib/robby/idea-display";
 
 /** Chart ranges on the Trading page, shortest first. */
 export const RANGES = ["1D", "1W", "1M", "3M", "1Y", "ALL"] as const;
@@ -64,16 +65,12 @@ export type Holding = {
   kind: "stock" | "option";
   /** What to show as the row's name, e.g. "AAPL" or "AAPL $200 Call". */
   title: string;
-  /** The line under the name, e.g. "10 shares" or "1 contract · exp 1/16/27". */
+  /** The line under the name, e.g. "10 shares" or "1 contract · exp Jan 16, 2027". */
   subtitle: string;
   /** Ticker whose price chart fits this holding (the underlying for an option). */
   chartSymbol: string;
 };
 
-const shortDate = (iso: string) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return `${m}/${d}/${String(y).slice(2)}`;
-};
 const strikeText = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const count = (n: number, one: string, many: string) => {
   const abs = Math.abs(n);
@@ -90,7 +87,7 @@ export function describeHolding(p: { symbol: string; qty: number; side: string }
       symbol: p.symbol,
       kind: "option",
       title: `${occ.underlying} ${strikeText(occ.strike)} ${occ.kind === "C" ? "Call" : "Put"}`,
-      subtitle: `${count(p.qty, "contract", "contracts")}${short} · exp ${shortDate(occ.expiration)}`,
+      subtitle: `${count(p.qty, "contract", "contracts")}${short} · exp ${formatExpiry(occ.expiration)}`,
       chartSymbol: occ.underlying,
     };
   }
@@ -107,3 +104,38 @@ export const PILL_WORDS: Record<PillMode, string> = {
   equity: "Your equity",
 };
 export const nextPill = (m: PillMode): PillMode => PILL_MODES[(PILL_MODES.indexOf(m) + 1) % PILL_MODES.length];
+
+/** Stocks, option market value, and cash, for the allocation ring. */
+export function allocationMix(
+  positions: { symbol: string; market_value: number }[],
+  cash: number,
+): { stocks: number; spreads: number; cash: number } {
+  let stocks = 0;
+  let spreads = 0;
+  for (const position of positions) {
+    const value = Math.abs(position.market_value);
+    if (parseOcc(position.symbol)) spreads += value;
+    else stocks += value;
+  }
+  return { stocks, spreads, cash: Math.max(0, cash) };
+}
+
+/** Where a spread sits between max loss (0) and max profit (1). Unlimited profit uses twice max loss as the far end. */
+export function spreadProgress(pl: number, maxLoss: number | null, maxProfit: number | null): number {
+  const floor = -(maxLoss ?? Math.max(Math.abs(pl), 1));
+  const ceiling = maxProfit ?? Math.max(maxLoss ?? Math.abs(pl), 1);
+  const span = ceiling - floor;
+  if (span <= 0) return 0.5;
+  return Math.min(1, Math.max(0, (pl - floor) / span));
+}
+
+/** Map a position's total return onto a 0-1 meter centered at breakeven. */
+export function positionProgress(plpc: number): number {
+  return Math.min(1, Math.max(0, 0.5 + plpc / 0.4));
+}
+
+/** Week P/L from the first point of a 1W history series to the live equity. */
+export function weekChange(points: Point[] | null, equity: number): { amount: number; pct: number } | null {
+  const base = points?.[0]?.v ?? null;
+  return changeFrom(base, equity);
+}
