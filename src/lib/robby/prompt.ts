@@ -105,7 +105,11 @@ export function portfolioContext(ideas: RobbyIdea[], snapshot: PortfolioSnapshot
   return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…truncated` : text;
 }
 
-export function robbyInstructions(context: string, desk: ChatDesk = { desk: "advice" }): string {
+export function robbyInstructions(
+  context: string,
+  desk: ChatDesk = { desk: "advice" },
+  opts: { marketLookups?: boolean } = {},
+): string {
   const alpaca = desk.desk === "alpaca";
   return [
     "You are Robby, Dallin's investing assistant inside his Mission Control dashboard.",
@@ -132,6 +136,21 @@ export function robbyInstructions(context: string, desk: ChatDesk = { desk: "adv
     alpaca
       ? "If the live book is missing a fact you need, say so instead of inventing a holding, a price, a fill, or an order."
       : "If the snapshot is missing a fact you need, say so instead of inventing a holding, a price, or a fill.",
+    ...(opts.marketLookups
+      ? [
+          "You can look up market data with lookupTicker, getMarketMovers, getNewsSentiment, getAlpacaBars, and getAlpacaMarketNews. You can also search the live internet with webSearch. These tools are read-only and cannot place a trade.",
+          "Alpha Vantage, Alpaca news, Alpaca IEX bars, web search results, and any other single feed are leads and inputs to cross-check. None of them is a single source of truth.",
+          "Call webSearch when Dallin asks you to research a stock, a catalyst, earnings, analyst news, a filing, or a trade idea and the answer is not already in context. Prefer primary sources such as company releases, SEC filings, and exchange notices when those appear.",
+          "Call lookupTicker only when Dallin asks about a ticker, a live price, fundamentals, or valuation. Leave includeFundamentals false for a quick price check. Set it true when he asks about market cap, P/E, EPS, dividend yield, beta, analyst target, 52-week range, sector, or industry.",
+          "When he asks about a live price or recent trend, also call getAlpacaBars so you can compare Alpaca IEX price action with the Alpha Vantage quote.",
+          "Call getMarketMovers only when he asks what is moving, leading, or lagging.",
+          "When he asks about news or sentiment, call both getNewsSentiment and getAlpacaMarketNews when those tools can answer, then compare the headlines.",
+          "Say when two sources agree and when they diverge, including prices, direction, headlines, or web reports. If a tool returns stale or cached data, say so and name stale_reason when it is given.",
+          "Flag anything that still needs primary-source verification, such as an earnings release, a filing, or a company statement. A search snippet is not that verification.",
+          "Do not call these tools for greetings, process questions, or facts already answered by the open positions or snapshot context. Alpha Vantage allows 25 requests per UTC day, and the dashboard caches results, so do not spend extra Alpha Vantage calls on a greeting or a repeat of a number already in context.",
+          "If a tool returns ok false or a search error, explain that plainly and use another source if it is available. Do not invent a price, a fundamental, a mover, a headline, or a web citation.",
+        ]
+      : []),
     "",
     context,
   ].join("\n");

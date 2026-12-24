@@ -196,5 +196,7 @@ test("Alpaca tab chat is wired to the selected paper book", async () => {
   assert.match(chat, /desk === "alpaca" \? \{ account: slot \}/);
   assert.match(route, /loadAlpacaChatContext/);
   assert.match(route, /proposeIdeaToolFor/);
+  assert.match(route, /marketLookupTools/);
+  assert.match(route, /webSearchTool/);
   assert.doesNotMatch(route, /placeOrder|cancelOrder|approveOwned/);
 });
