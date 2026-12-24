@@ -185,14 +185,15 @@ test("Alpaca chat instructions stay on the selected paper book and name full exp
   assert.match(text, /You do not confirm, and you do not place the order/);
 });
 
-test("Alpaca tab chat is wired to the selected paper book", async () => {
+test("Alpaca chat backend stays wired to the selected paper book", async () => {
   const root = path.resolve("src");
   const panel = await readFile(path.join(root, "components/trading/RobbyPanel.tsx"), "utf8");
+  const trading = await readFile(path.join(root, "components/trading/TradingPanel.tsx"), "utf8");
   const chat = await readFile(path.join(root, "components/trading/RobbyChat.tsx"), "utf8");
   const route = await readFile(path.join(root, "app/api/robby/chat/route.ts"), "utf8");
   assert.match(panel, /lane === "paper"/);
-  assert.match(panel, /desk="alpaca"/);
-  assert.match(panel, /Ask Robby/);
+  assert.doesNotMatch(panel, /Ask Robby/);
+  assert.doesNotMatch(trading, /Ask Robby|PaperAskRobby|RobbyChat/);
   assert.match(chat, /desk === "alpaca" \? \{ account: slot \}/);
   assert.match(route, /loadAlpacaChatContext/);
   assert.match(route, /proposeIdeaToolFor/);

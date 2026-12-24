@@ -27,7 +27,6 @@ import { cn } from "@/lib/utils";
 import { AllocationRing } from "./AllocationRing";
 import { getPaperIdeasOpen, getPaperIdeasOpenServer, setPaperIdeasOpen, subscribePaperIdeasOpen } from "./paperIdeasOpen";
 import { Odometer } from "./Odometer";
-import { RobbyChat } from "./RobbyChat";
 import { RobbyFigure } from "./RobbyFigure";
 
 const BADGE_TONE: Record<string, string> = {
@@ -295,11 +294,9 @@ function ConfirmDialog({
 function RobinhoodBook({
   state,
   ideas,
-  onProposed,
 }: {
   state: RobbyState | null;
   ideas: ReactNode;
-  onProposed: () => void;
 }) {
   const accounts = (state?.snapshot?.accounts ?? []).filter((account) => !isAlpacaPaperAccount(account.account));
   const equity = accounts.reduce((n, account) => n + account.equity_usd, 0);
@@ -341,29 +338,7 @@ function RobinhoodBook({
           <AllocationRing stocks={stocks} spreads={0} cash={cash} />
         </div>
       </div>
-      <div className="glass hud order-2 h-full min-w-0 p-3 sm:p-4">
-        <div className="label">Portfolio graph</div>
-        <div className="mt-2 text-[13px] font-semibold tabular-nums text-ink-dim">
-          {state?.snapshot ? `Snapshot ${new Date(state.snapshot.as_of).toLocaleString()}` : "No snapshot yet"}
-        </div>
-        <div className="mt-2 grid h-40 place-items-center rounded-2xl border border-white/8 bg-black/20 text-sm text-ink-dim sm:h-52">
-          {peak > 0 && equity > 0 ? (
-            <div className="w-full px-4">
-              <div className="mb-2 flex justify-between text-[12px]">
-                <span>Peak {usd(peak)}</span>
-                <span>Now {usd(equity)}</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-white/8">
-                <div className={cn("h-full", vsPeak < 0 ? "bg-red/80" : "bg-green/80")} style={{ width: `${Math.min(100, Math.max(8, (equity / peak) * 100))}%` }} />
-              </div>
-              <p className="mt-3 text-center text-ink-faint">Robinhood posts a snapshot, not an intraday curve.</p>
-            </div>
-          ) : (
-            "No snapshot yet. Robby posts one through the API."
-          )}
-        </div>
-      </div>
-      <div className="glass hud order-3 p-4" aria-label="Your positions">
+      <div className="glass hud order-2 h-full min-w-0 p-4" aria-label="Your positions">
         <div className="text-[17px] font-semibold text-ink">Positions</div>
         {holdings.length === 0 ? (
           <p className="mt-3 text-sm text-ink-faint">No holdings in this snapshot.</p>
@@ -381,20 +356,7 @@ function RobinhoodBook({
           </ul>
         )}
       </div>
-      <div className="glass hud order-4 p-4">
-        <div className="label mb-3">Ask Robby</div>
-        <RobbyChat desk="advice" onProposed={onProposed} />
-      </div>
-      <div className="order-5 min-w-0 xl:col-span-2">{ideas}</div>
-    </div>
-  );
-}
-
-export function PaperAskRobby({ slot, onProposed }: { slot: AlpacaSlot; onProposed: () => void }) {
-  return (
-    <div className="glass hud p-4">
-      <div className="label mb-3">Ask Robby</div>
-      <RobbyChat desk="alpaca" slot={slot} onProposed={onProposed} />
+      <div className="order-3 min-w-0 xl:col-span-2">{ideas}</div>
     </div>
   );
 }
@@ -496,7 +458,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
   };
 
   return (
-    <section className="space-y-4" aria-label="Robby">
+    <section className={cn("space-y-4", lane === "paper" && "h-full")} aria-label="Robby">
       {error && <p className="text-sm text-red">{error}</p>}
       {banner && (
         <p className="text-sm text-amber" role="status">
@@ -528,12 +490,9 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
               )}
             </div>
           }
-          onProposed={() => {
-            load().catch(() => {});
-          }}
         />
       ) : (
-        <div className={cn("glass hud", collapsed ? "p-3" : "space-y-4 p-4")}>
+        <div className={cn("glass hud h-full", collapsed ? "p-3" : "space-y-4 p-4")}>
           <button
             type="button"
             className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
