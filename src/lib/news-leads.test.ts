@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { feedTimeMs, mergeNewsLeads, sentimentTone } from "./news-leads";
+import { feedTimeMs, mergeNewsLeads, moversAsOf, needsAlphaVantageNews, newestNewsMs, sentimentTone } from "./news-leads";
 
 test("sentiment labels collapse to bullish, bearish, or neutral", () => {
   assert.equal(sentimentTone("Somewhat-Bullish"), "bullish");
@@ -57,4 +57,29 @@ test("News and Leads keeps movers first and drops duplicate headlines", () => {
   assert.deepEqual(headlines, ["Fed holds rates", "Chip stocks rally"]);
   assert.equal(items.find((item) => item.headline === "Chip stocks rally")?.source, "alpaca");
   assert.equal(items.find((item) => item.headline === "Fed holds rates")?.sentiment, "neutral");
+});
+
+test("newestNewsMs ignores lead rows and finds the latest headline", () => {
+  const items = mergeNewsLeads({
+    movers: { topGainers: [{ ticker: "AAPL", price: 1, changeAmount: 0, changePercent: 1 }] },
+    alpacaNews: [
+      { id: "1", headline: "Older", url: null, created_at: "2026-12-24T10:00:00Z" },
+      { id: "2", headline: "Newer", url: null, created_at: "2026-12-24T12:30:00Z" },
+    ],
+  });
+  assert.equal(newestNewsMs(items), Date.parse("2026-12-24T12:30:00Z"));
+  assert.equal(newestNewsMs([]), 0);
+});
+
+test("Alpha Vantage news is only a fallback when Alpaca has no headlines", () => {
+  assert.equal(needsAlphaVantageNews(0), true);
+  assert.equal(needsAlphaVantageNews(12), false);
+});
+
+test("moversAsOf reads Alpha Vantage's last_updated", () => {
+  assert.equal(moversAsOf("2026-12-23 16:15:59 US/Eastern"), "Dec 23, 4:15 PM ET");
+  assert.equal(moversAsOf("2026-12-23 09:05:00"), "Dec 23, 9:05 AM");
+  assert.equal(moversAsOf("2026-12-23 00:10:00 US/Eastern"), "Dec 23, 12:10 AM ET");
+  assert.equal(moversAsOf(null), null);
+  assert.equal(moversAsOf("yesterday"), null);
 });

@@ -1,12 +1,15 @@
 "use client";
 
-import { ExternalLink, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ExternalLink, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ago } from "@/components/dashboard/format";
 import { useNow } from "@/components/dashboard/useNow";
 import { withAccountQuery, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import {
   mergeNewsLeads,
+  moversAsOf,
+  needsAlphaVantageNews,
+  newestNewsMs,
   type AlpacaNewsInput,
   type AvNewsInput,
   type MoverInput,
@@ -14,10 +17,12 @@ import {
   type SentimentTone,
 } from "@/lib/news-leads";
 import { cn } from "@/lib/utils";
+import { getNewsLeadsOpen, getNewsLeadsOpenServer, setNewsLeadsOpen, subscribeNewsLeadsOpen } from "./newsLeadsOpen";
 
 type AvNewsBody = { error?: string; items?: AvNewsInput[] };
 type MoversBody = {
   error?: string;
+  lastUpdated?: string | null;
   topGainers?: MoverInput[];
   topLosers?: MoverInput[];
   mostActivelyTraded?: MoverInput[];
@@ -87,24 +92,42 @@ function FeedRow({ item, now }: { item: NewsLeadItem; now: number | null }) {
   );
 }
 
-/** One newsfeed for Alpaca headlines, Alpha Vantage sentiment, and top movers. */
-export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
+const POLL_MS = 60_000;
+/** Coming back to the tab or opening the panel reloads if the last load is older than this. */
+const RELOAD_AFTER_MS = 30_000;
+/** Past this, the newest headline gets an amber "quiet" note (weekends, holidays, overnight). */
+const QUIET_AFTER_MS = 3 * 3_600_000;
+
+function isoMs(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+/** One newsfeed: live Alpaca headlines, Alpha Vantage movers, and Alpha Vantage news only when Alpaca has none. */
+export function NewsLeads({ slot = "100k", showHoldings = true }: { slot?: AlpacaSlot; showHoldings?: boolean }) {
   const now = useNow();
+  const open = useSyncExternalStore(subscribeNewsLeadsOpen, getNewsLeadsOpen, getNewsLeadsOpenServer);
+  const panelId = useId();
   const [items, setItems] = useState<NewsLeadItem[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [moversTime, setMoversTime] = useState<string | null>(null);
+  const lastLoad = useRef(0);
+  const busy = useRef(false);
 
   const load = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
     setLoading(true);
     try {
-      const [avNews, movers, alpaca] = await Promise.all([
-        readJson<AvNewsBody>("/api/trading/alphavantage/news"),
+      const [alpaca, movers] = await Promise.all([
+        readJson<AlpacaNewsBody>(withAccountQuery("/api/trading/news", slot)),
         readJson<MoversBody>("/api/trading/alphavantage/movers"),
-        slot ? readJson<AlpacaNewsBody>(withAccountQuery("/api/trading/news", slot)) : Promise.resolve(null),
       ]);
-      const alpacaNews = alpaca && alpaca.status < 400 ? (alpaca.body.news ?? []) : [];
-      const avItems = avNews.status < 400 ? (avNews.body.items ?? []) : [];
+      const alpacaNews = alpaca.status < 400 ? (alpaca.body.news ?? []) : [];
+      const avNews = needsAlphaVantageNews(alpacaNews.length) ? await readJson<AvNewsBody>("/api/trading/alphavantage/news") : null;
+      const avItems = avNews && avNews.status < 400 ? (avNews.body.items ?? []) : [];
       const moverPack =
         movers.status < 400
           ? {
@@ -113,50 +136,113 @@ export function NewsLeads({ slot = null }: { slot?: AlpacaSlot | null }) {
               mostActivelyTraded: movers.body.mostActivelyTraded,
             }
           : null;
-      setItems(mergeNewsLeads({ alpacaNews, avNews: avItems, movers: moverPack }));
-      const avNote = explainAv(avNews.body.error ?? movers.body.error, Math.max(avNews.status, movers.status));
-      const alpacaNote = alpaca && alpaca.status >= 400 ? (alpaca.body.error ?? "Alpaca news is unavailable right now.") : null;
-      setNote([avNote, alpacaNote].filter(Boolean).join(" ") || null);
+      const merged = mergeNewsLeads({ alpacaNews, avNews: avItems, movers: moverPack });
+      setItems(showHoldings ? merged : merged.map((item) => ({ ...item, holding: false })));
+      setMoversTime(movers.status < 400 ? moversAsOf(movers.body.lastUpdated) : null);
+      const avNote = explainAv(avNews?.body.error ?? movers.body.error, Math.max(avNews?.status ?? 0, movers.status));
+      const alpacaNote =
+        alpaca.status >= 400
+          ? (alpaca.body.error ?? "Alpaca headlines are unavailable right now.")
+          : alpaca.body.connected === false
+            ? "Alpaca is not connected, so live headlines are off."
+            : null;
+      setNote([alpacaNote, avNote].filter(Boolean).join(" ") || null);
       setError(null);
+      setUpdatedAt(Date.now());
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      lastLoad.current = Date.now();
+      busy.current = false;
       setLoading(false);
     }
-  }, [slot]);
+  }, [slot, showHoldings]);
 
+  // First load, then every minute while the panel is open and the tab is visible.
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
-    const t = setInterval(() => document.visibilityState === "visible" && void load(), 60_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
+    return () => clearTimeout(first);
   }, [load]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (lastLoad.current && Date.now() - lastLoad.current > RELOAD_AFTER_MS) void load();
+    const t = setInterval(() => document.visibilityState === "visible" && void load(), POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastLoad.current > RELOAD_AFTER_MS) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [open, load]);
+
+  const newest = items ? newestNewsMs(items) : 0;
+  const headlineCount = items ? items.filter((item) => item.kind === "news").length : 0;
+  const quiet = Boolean(newest && now && now - newest > QUIET_AFTER_MS);
+  const updatedLabel = updatedAt && now ? `Updated ${ago(isoMs(updatedAt), now)}` : loading ? "Updating…" : null;
 
   return (
     <section className="glass hud p-4" aria-label="News and Leads">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <div className="font-display text-[13px] font-semibold tracking-[0.22em] text-ink">NEWS &amp; LEADS</div>
-          <p className="label mt-1 !text-[9px]">
-            {slot ? "Alpaca headlines · Alpha Vantage sentiment and movers" : "Alpha Vantage sentiment and movers"}
-          </p>
-        </div>
-        <button type="button" onClick={() => void load()} className="text-ink-faint hover:text-ink" aria-label="Refresh news and leads">
-          <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-start gap-2 text-left"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setNewsLeadsOpen(!open)}
+        >
+          <ChevronDown
+            className={cn("mt-0.5 size-4 shrink-0 text-cyan transition-transform", open ? "rotate-0" : "-rotate-90")}
+            aria-hidden
+          />
+          <span className="min-w-0">
+            <span className="block font-display text-[13px] font-semibold tracking-[0.22em] text-ink">NEWS &amp; LEADS</span>
+            <span className="label mt-1 block !text-[9px]">
+              {open
+                ? "Live Alpaca headlines · Alpha Vantage movers · checks every minute"
+                : items
+                  ? [`${headlineCount} headlines`, newest && now ? `newest ${ago(isoMs(newest), now)}` : null].filter(Boolean).join(" · ")
+                  : "Loading…"}
+            </span>
+          </span>
         </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {updatedLabel ? (
+            <span className="label hidden !text-[9px] sm:inline" aria-live="polite">
+              {updatedLabel}
+            </span>
+          ) : null}
+          <button type="button" onClick={() => void load()} className="text-ink-faint hover:text-ink" aria-label="Refresh news and leads">
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+          </button>
+        </div>
       </div>
-      {error ? <p className="mt-2 text-sm text-red">{error}</p> : null}
-      {note ? <p className="mt-2 text-sm text-ink-dim">{note}</p> : null}
-      {!items && !error ? <p className="label mt-3 animate-pulse">Loading news…</p> : null}
-      {items && items.length === 0 ? <p className="mt-3 text-sm text-ink-faint">No headlines or leads in this window.</p> : null}
-      {items && items.length > 0 ? (
-        <ul className="scrollbar-thin mt-3 max-h-[32rem] space-y-3 overflow-y-auto pr-1">
-          {items.map((item) => (
-            <FeedRow key={item.id} item={item} now={now} />
-          ))}
-        </ul>
+      {open ? (
+        <div id={panelId}>
+          {updatedLabel ? <p className="label mt-1 !text-[9px] sm:hidden">{updatedLabel}</p> : null}
+          {error ? <p className="mt-2 text-sm text-red">{error}</p> : null}
+          {note ? <p className="mt-2 text-sm text-ink-dim">{note}</p> : null}
+          {newest && now ? (
+            <p className={cn("mt-2 text-[12px]", quiet ? "text-amber" : "text-ink-dim")}>
+              Newest headline {ago(isoMs(newest), now)}
+              {quiet ? ". The news wire is quiet right now (overnight, weekend, or holiday)." : ""}
+              {moversTime ? ` · Movers as of ${moversTime}` : ""}
+            </p>
+          ) : moversTime ? (
+            <p className="mt-2 text-[12px] text-ink-dim">Movers as of {moversTime}</p>
+          ) : null}
+          {!items && !error ? <p className="label mt-3 animate-pulse">Loading news…</p> : null}
+          {items && items.length === 0 ? <p className="mt-3 text-sm text-ink-faint">No headlines or leads in this window.</p> : null}
+          {items && items.length > 0 ? (
+            <ul className="scrollbar-thin mt-3 max-h-[32rem] space-y-3 overflow-y-auto pr-1">
+              {items.map((item) => (
+                <FeedRow key={item.id} item={item} now={now} />
+              ))}
+            </ul>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

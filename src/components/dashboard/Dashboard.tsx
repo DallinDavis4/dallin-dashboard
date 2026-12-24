@@ -114,7 +114,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                   />
                 </div>
                 </div>
-                <NewsLeads slot={account === "alpaca" ? paperSlot : null} />
+                <NewsLeads slot={paperSlot} showHoldings={account === "alpaca"} />
               </div>
             )}
             {section !== "Trading" && (

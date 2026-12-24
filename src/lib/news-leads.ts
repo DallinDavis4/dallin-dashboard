@@ -163,3 +163,32 @@ export function mergeNewsLeads(input: {
   news.sort((a, b) => feedTimeMs(b.time) - feedTimeMs(a.time));
   return [...leads, ...news];
 }
+
+/** Newest headline time in the feed, as epoch ms. Lead rows have no time and are skipped. */
+export function newestNewsMs(items: NewsLeadItem[]): number {
+  let newest = 0;
+  for (const item of items) {
+    if (item.kind !== "news") continue;
+    newest = Math.max(newest, feedTimeMs(item.time));
+  }
+  return newest;
+}
+
+/** Alpaca headlines are live and free, so Alpha Vantage news (25 calls a day, shared) is only a fallback. */
+export function needsAlphaVantageNews(alpacaHeadlines: number): boolean {
+  return alpacaHeadlines === 0;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-23 16:15:59 US/Eastern" -> "Dec 23, 4:15 PM ET". Anything else comes back as null. */
+export function moversAsOf(raw: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(raw?.trim() ?? "");
+  if (!m) return null;
+  const month = MONTHS[Number(m[2]) - 1];
+  if (!month) return null;
+  const hour24 = Number(m[4]);
+  const hour = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const zone = /eastern/i.test(raw ?? "") ? " ET" : "";
+  return `${month} ${Number(m[3])}, ${hour}:${m[5]} ${hour24 < 12 ? "AM" : "PM"}${zone}`;
+}
