@@ -13,7 +13,7 @@ import { StatusBar } from "./StatusBar";
 import { SPACE } from "./space";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { OrderConfirm } from "@/components/trading/OrderConfirm";
-import { MarketLeads } from "@/components/trading/MarketLeads";
+import { NewsLeads } from "@/components/trading/NewsLeads";
 import { GlassTabs } from "@/components/trading/GlassTabs";
 import { PaperAccountSwitch } from "@/components/trading/PaperAccountSwitch";
 import { TradingPanel } from "@/components/trading/TradingPanel";
@@ -114,23 +114,27 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                   />
                 </div>
                 </div>
-                <MarketLeads />
+                <NewsLeads slot={account === "alpaca" ? paperSlot : null} />
               </div>
             )}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
-              {cards.map((c) => (
-                <CardTile
-                  key={c.key}
-                  card={c}
-                  series={typeof c.data?.metric === "string" ? (series.get(c.data.metric) ?? []) : []}
-                  flash={changed.cards.has(c.key)}
-                />
-              ))}
-            </div>
-            {cards.length === 0 && (
-              <div className="glass hud grid h-48 place-items-center text-sm text-ink-faint">
-                No cards yet. Agents create them with upsert_card.
-              </div>
+            {section !== "Trading" && (
+              <>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
+                  {cards.map((c) => (
+                    <CardTile
+                      key={c.key}
+                      card={c}
+                      series={typeof c.data?.metric === "string" ? (series.get(c.data.metric) ?? []) : []}
+                      flash={changed.cards.has(c.key)}
+                    />
+                  ))}
+                </div>
+                {cards.length === 0 && (
+                  <div className="glass hud grid h-48 place-items-center text-sm text-ink-faint">
+                    No cards yet. Agents create them with upsert_card.
+                  </div>
+                )}
+              </>
             )}
           </main>
         </div>

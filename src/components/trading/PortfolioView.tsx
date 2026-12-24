@@ -428,7 +428,7 @@ export function HoldingsList({
   const empty = grouped.stocks.length === 0 && grouped.options.length === 0 && grouped.strategies.length === 0;
 
   return (
-    <div className="glass hud p-3 sm:p-4" aria-label="Your positions">
+    <div className="glass hud h-full p-3 sm:p-4" aria-label="Your positions">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[17px] font-semibold text-ink">Positions</span>
         <button

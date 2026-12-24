@@ -1,6 +1,6 @@
 # Robby API
 
-Robby is Dallin's investing assistant. The dashboard shows his chat, trade ideas, and approvals.
+Robby is Dallin's investing assistant. The dashboard shows his trade ideas and approvals. The `/api/robby/chat` route stays available; the Trading tabs no longer mount the Ask Robby chatbox.
 
 Keep "mcp" (····6077) and "individual" (····7167) as advice only. Those are the Robinhood accounts. The dashboard never sends them to Alpaca. Pending ideas that were tagged `mcp` before this change stay pending and cannot be confirmed. Repost them with `"account": "alpaca_paper"` if they should trade. Ideas that already have an Alpaca order id are moved to `alpaca_paper` by the migration so the recorded order is not orphaned.
 
@@ -10,7 +10,7 @@ Alpaca keys stay the dashboard's server environment variables. The $100k book us
 
 The Individual account (····7167) is advice only. Ideas tagged `individual` cannot be approved for execution.
 
-Ask Robby chat on the Alpaca tab posts `desk: "alpaca"` and the selected paper book (`account`: `100k` or `1k`). The reply is grounded in that live book. A saved idea from that chat stays on `alpaca_paper` or `alpaca_paper_1k`. Chat still cannot place, cancel, or confirm an order.
+The chat API still accepts `desk: "alpaca"` and the selected paper book (`account`: `100k` or `1k`). The reply is grounded in that live book. A saved idea from that chat stays on `alpaca_paper` or `alpaca_paper_1k`. Chat still cannot place, cancel, or confirm an order.
 
 All of these routes require a bearer token:
 
