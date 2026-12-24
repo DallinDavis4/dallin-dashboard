@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { afterLastReset, allocationMix, changeFrom, describeHolding, historyPoints, nextPill, positionProgress, spreadProgress, weekChange } from "./portfolio";
+import { afterLastReset, allocationMix, changeFrom, defaultPositionTab, describeHolding, historyPoints, nextPill, positionProgress, positionTab, spreadProgress, weekChange } from "./portfolio";
 import type { HeldPosition } from "./robby/defined-risk";
 
 test("history drops empty slots and the unfunded zero start", () => {
@@ -147,4 +147,25 @@ test("live short legs with negative market value net inside each spread", () => 
   assert.equal(mix.stocks, 121.5);
   assert.equal(mix.spreads, 210);
   assert.equal(mix.cash, 37.4);
+});
+
+test("position tabs split stocks, options, ETFs, and crypto", () => {
+  assert.equal(positionTab({ symbol: "META" }), "stocks");
+  assert.equal(positionTab({ symbol: "NVDA" }), "stocks");
+  assert.equal(positionTab({ symbol: "VTI" }), "etfs");
+  assert.equal(positionTab({ symbol: "QQQ" }), "etfs");
+  assert.equal(positionTab({ symbol: "SCHD" }), "etfs");
+  assert.equal(positionTab({ symbol: "XYZ", name: "Example ETF Trust" }), "etfs");
+  assert.equal(positionTab({ symbol: "ABC", asset_class: "stock_fund" }), "etfs");
+  assert.equal(positionTab({ symbol: "CSCO270416C00110500" }), "options");
+  assert.equal(positionTab({ symbol: "BTCUSD" }), "crypto");
+  assert.equal(positionTab({ symbol: "ETHUSD" }), "crypto");
+  assert.equal(positionTab({ symbol: "SOLUSD" }), "crypto");
+  assert.equal(positionTab({ symbol: "DOGEUSD" }), "crypto");
+  assert.equal(positionTab({ symbol: "BTC/USD" }), "crypto");
+  assert.equal(positionTab({ symbol: "AAA", asset_class: "crypto" }), "crypto");
+  assert.equal(defaultPositionTab({ stocks: 2, options: 1, etfs: 3, crypto: 0 }), "stocks");
+  assert.equal(defaultPositionTab({ stocks: 0, options: 1, etfs: 3, crypto: 0 }), "options");
+  assert.equal(defaultPositionTab({ stocks: 0, options: 0, etfs: 0, crypto: 2 }), "crypto");
+  assert.equal(defaultPositionTab({ stocks: 0, options: 0, etfs: 0, crypto: 0 }), "stocks");
 });

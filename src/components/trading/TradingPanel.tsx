@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 import { fetchTrading, isOpen, onRefresh, previewOrder, stage, type OrderRow, type TradingState, usd } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
+import { NewsLeads } from "./NewsLeads";
 import { HoldingDetail, HoldingsList, PortfolioHero } from "./PortfolioView";
 import { RobbyFigure } from "./RobbyFigure";
 
@@ -101,13 +102,11 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
             {aside}
           </aside>
         ) : null}
-
-        {book ? (
-          <div className="order-4 min-w-0 xl:col-span-2">
-            <OrdersDrawer openOrders={openOrders} recentOrders={recentOrders.slice(0, 15)} mode={book.mode} slot={slot} />
-          </div>
-        ) : null}
       </div>
+
+      <NewsLeads slot={slot} />
+
+      {book ? <OrdersDrawer openOrders={openOrders} recentOrders={recentOrders.slice(0, 15)} mode={book.mode} slot={slot} /> : null}
     </section>
   );
 }

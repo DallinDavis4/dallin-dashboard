@@ -8,12 +8,15 @@ import {
   afterLastReset,
   allocationMix,
   changeFrom,
+  defaultPositionTab,
   describeHolding,
   nextPill,
   PILL_WORDS,
   type PillMode,
   type Point,
   positionProgress,
+  positionTab,
+  type PositionTab,
   RANGE_WORDS,
   RANGES,
   type Range,
@@ -28,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { AllocationRing } from "./AllocationRing";
 import { GlassTabs } from "./GlassTabs";
 import { Odometer } from "./Odometer";
+import { PositionTabs } from "./PositionTabs";
 import { PlMeter } from "./PlMeter";
 import { RobbyFigure } from "./RobbyFigure";
 import { TiltCard } from "./TiltCard";
@@ -402,7 +406,47 @@ function PositionRowButton({
 }
 
 
-/** Positions split into stocks and options; each row opens its detail. */
+const EMPTY_TAB: Record<PositionTab, string> = {
+  stocks: "No stocks.",
+  options: "No options.",
+  etfs: "No ETFs.",
+  crypto: "No crypto.",
+};
+
+function HoldingRows({
+  rows,
+  pill,
+  selected,
+  onSelect,
+}: {
+  rows: { p: PositionRow; h: ReturnType<typeof describeHolding> }[];
+  pill: PillMode;
+  selected: string | null;
+  onSelect: (symbol: string) => void;
+}) {
+  return (
+    <ul>
+      {rows.map(({ p, h }) => {
+        const v = pillValue(p, pill);
+        return (
+          <PositionRowButton
+            key={p.symbol}
+            title={h.title}
+            subtitle={h.subtitle}
+            meter={positionProgress(p.unrealized_plpc)}
+            meterLabel={`${h.title} total return`}
+            meterTone={p.unrealized_pl > 0 ? "up" : p.unrealized_pl < 0 ? "down" : "flat"}
+            pill={v}
+            selected={selected === p.symbol}
+            onSelect={() => onSelect(p.symbol)}
+          />
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Positions split into stocks, options, ETFs, and crypto; each row opens its detail. */
 export function HoldingsList({
   positions,
   selected,
@@ -413,19 +457,34 @@ export function HoldingsList({
   onSelect: (symbol: string) => void;
 }) {
   const [pill, setPill] = useState<PillMode>("price");
+  const [picked, setPicked] = useState<PositionTab | null>(null);
   const grouped = useMemo(() => {
     const strategies = groupStrategies(positions);
     const claimed = new Set(strategies.flatMap((group) => group.legs.map((leg) => leg.symbol.toUpperCase())));
     const sorted = [...positions].sort((a, b) => Math.abs(b.market_value) - Math.abs(a.market_value));
     const rows = sorted.filter((p) => !claimed.has(p.symbol.toUpperCase())).map((p) => ({ p, h: describeHolding(p) }));
-    return {
-      stocks: rows.filter((r) => r.h.kind === "stock"),
-      options: rows.filter((r) => r.h.kind === "option"),
-      strategies,
-    };
+    const stocks: typeof rows = [];
+    const etfs: typeof rows = [];
+    const crypto: typeof rows = [];
+    const options: typeof rows = [];
+    for (const row of rows) {
+      const tab = row.h.kind === "option" ? "options" : positionTab(row.p);
+      if (tab === "options") options.push(row);
+      else if (tab === "etfs") etfs.push(row);
+      else if (tab === "crypto") crypto.push(row);
+      else stocks.push(row);
+    }
+    return { stocks, etfs, crypto, options, strategies };
   }, [positions]);
 
-  const empty = grouped.stocks.length === 0 && grouped.options.length === 0 && grouped.strategies.length === 0;
+  const counts = {
+    stocks: grouped.stocks.length,
+    options: grouped.strategies.length + grouped.options.length,
+    etfs: grouped.etfs.length,
+    crypto: grouped.crypto.length,
+  };
+  const tab = picked ?? defaultPositionTab(counts);
+  const showOptionLabels = grouped.strategies.length > 0 && grouped.options.length > 0;
 
   return (
     <div className="glass hud h-full p-3 sm:p-4" aria-label="Your positions">
@@ -440,36 +499,14 @@ export function HoldingsList({
           {PILL_WORDS[pill]}
         </button>
       </div>
-      {empty ? (
-        <p className="mt-3 text-sm text-ink-faint">No open positions.</p>
-      ) : (
-        <>
-          {grouped.stocks.length > 0 && (
-            <div className="mt-3">
-              <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Stocks</div>
-              <ul>
-                {grouped.stocks.map(({ p, h }) => {
-                  const v = pillValue(p, pill);
-                  return (
-                    <PositionRowButton
-                      key={p.symbol}
-                      title={h.title}
-                      subtitle={h.subtitle}
-                      meter={positionProgress(p.unrealized_plpc)}
-                      meterLabel={`${h.title} total return`}
-                      meterTone={p.unrealized_pl > 0 ? "up" : p.unrealized_pl < 0 ? "down" : "flat"}
-                      pill={v}
-                      selected={selected === p.symbol}
-                      onSelect={() => onSelect(p.symbol)}
-                    />
-                  );
-                })}
-              </ul>
-            </div>
-          )}
+      <PositionTabs id="alpaca-positions" value={tab} counts={counts} onChange={setPicked} />
+      {counts[tab] === 0 ? (
+        <p className="mt-3 text-sm text-ink-faint">{EMPTY_TAB[tab]}</p>
+      ) : tab === "options" ? (
+        <div className="mt-3 space-y-3">
           {grouped.strategies.length > 0 && (
-            <div className="mt-3">
-              <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Option spreads</div>
+            <div>
+              {showOptionLabels && <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Spreads</div>}
               <ul>
                 {grouped.strategies.map((group) => {
                   const expirations = [...new Set(group.legs.map((leg) => leg.expiration).filter((d): d is string => Boolean(d)))].sort();
@@ -493,29 +530,21 @@ export function HoldingsList({
             </div>
           )}
           {grouped.options.length > 0 && (
-            <div className="mt-3">
-              <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Options</div>
-              <ul>
-                {grouped.options.map(({ p, h }) => {
-                  const v = pillValue(p, pill);
-                  return (
-                    <PositionRowButton
-                      key={p.symbol}
-                      title={h.title}
-                      subtitle={h.subtitle}
-                      meter={positionProgress(p.unrealized_plpc)}
-                      meterLabel={`${h.title} total return`}
-                      meterTone={p.unrealized_pl > 0 ? "up" : p.unrealized_pl < 0 ? "down" : "flat"}
-                      pill={v}
-                      selected={selected === p.symbol}
-                      onSelect={() => onSelect(p.symbol)}
-                    />
-                  );
-                })}
-              </ul>
+            <div>
+              {showOptionLabels && <div className="border-b border-white/10 pb-1.5 text-[13px] font-semibold text-ink-dim">Single-leg</div>}
+              <HoldingRows rows={grouped.options} pill={pill} selected={selected} onSelect={onSelect} />
             </div>
           )}
-        </>
+        </div>
+      ) : (
+        <div className="mt-3">
+          <HoldingRows
+            rows={tab === "etfs" ? grouped.etfs : tab === "crypto" ? grouped.crypto : grouped.stocks}
+            pill={pill}
+            selected={selected}
+            onSelect={onSelect}
+          />
+        </div>
       )}
     </div>
   );
