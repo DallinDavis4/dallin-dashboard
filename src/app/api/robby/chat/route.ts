@@ -12,7 +12,7 @@ import { readJson, requireOwnerRead, requireOwnerWrite, robbyFailure, robbyJson 
 import { chatErrorMessage, modelHistory } from "@/lib/robby/history";
 import { loadAlpacaChatContext } from "@/lib/robby/chat-book";
 import { parseChatDesk } from "@/lib/robby/chat-context";
-import { proposeIdeaToolFor } from "@/lib/robby/chat-tools";
+import { marketLookupTools, proposeIdeaToolFor, webSearchTool } from "@/lib/robby/chat-tools";
 import { gatewayConfigured, portfolioContext, robbyInstructions, robbyModel } from "@/lib/robby/prompt";
 import { formatIssues } from "@/lib/robby/schema";
 import { addChat, listChat, loadState } from "@/lib/robby/service";
@@ -53,7 +53,8 @@ export async function GET() {
 }
 
 /**
- * Streams Robby's reply. The model may save a pending idea. It cannot approve one or reach a broker.
+ * Streams Robby's reply. The model may save a pending idea, look up read-only market data, or search the live web.
+ * Those feeds are leads to cross-check. Chat cannot approve an idea or reach a broker.
  * History is loaded from the database; the client only sends the new user message.
  */
 export async function POST(req: Request) {
@@ -92,12 +93,14 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model,
-      instructions: robbyInstructions(context, desk.value),
+      instructions: robbyInstructions(context, desk.value, { marketLookups: true }),
       messages: modelHistory(history),
       maxOutputTokens: 1500,
-      stopWhen: isStepCount(4),
+      stopWhen: isStepCount(10),
       tools: {
         proposeIdea: proposeIdeaToolFor(desk.value),
+        webSearch: webSearchTool(),
+        ...marketLookupTools(),
       },
     });
 
@@ -114,8 +117,27 @@ export async function POST(req: Request) {
               .map((part) => ("text" in part ? part.text : ""))
               .join("\n")
               .trim();
-            const usedTool = assistant.parts.some((part) => part.type.startsWith("tool-"));
-            const body = (reply || (usedTool ? "I added that as a pending idea. No trade has been placed." : "")).slice(0, 8000);
+            const usedPropose = assistant.parts.some((part) => part.type === "tool-proposeIdea");
+            const usedLookup = assistant.parts.some(
+              (part) =>
+                part.type === "tool-lookupTicker" ||
+                part.type === "tool-getMarketMovers" ||
+                part.type === "tool-getNewsSentiment" ||
+                part.type === "tool-getAlpacaBars" ||
+                part.type === "tool-getAlpacaMarketNews" ||
+                part.type === "tool-getTechnicalIndicator" ||
+                part.type === "tool-getInsiderActivity" ||
+                part.type === "tool-getEarningsIntel" ||
+                part.type === "tool-getMacroIndicator" ||
+                part.type === "tool-getOptionsSentiment" ||
+                part.type === "tool-webSearch",
+            );
+            const fallback = usedPropose
+              ? "I added that as a pending idea. No trade has been placed."
+              : usedLookup
+                ? "I looked that up. Ask if you want the numbers again."
+                : "";
+            const body = (reply || fallback).slice(0, 8000);
             if (!body) return;
             const id = /^[A-Za-z0-9_-]{1,80}$/.test(assistant.id) ? assistant.id : crypto.randomUUID();
             await addChat(who.key, { id, role: "assistant", body, kind: "chat", created_at: new Date().toISOString() });

@@ -81,16 +81,29 @@ const DATA_KEYS = new Set([
   "symbol",
   "annualEarnings",
   "quarterlyEarnings",
+  "data",
+  "holdings",
+  "trades",
+  "estimates",
+  "transcript",
+  "put_call_ratio_full_chain",
+  "put_call_ratio_by_expiration",
 ]);
 
-export function classifyBody(body: unknown): { kind: "rate_limit"; message: string } | { kind: "error"; message: string } | { kind: "data" } {
+export function classifyBody(
+  body: unknown,
+): { kind: "rate_limit"; message: string } | { kind: "premium"; message: string } | { kind: "error"; message: string } | { kind: "data" } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { kind: "data" };
   const record = body as Record<string, unknown>;
   const note = typeof record.Note === "string" ? record.Note : "";
   const info = typeof record.Information === "string" ? record.Information : "";
   const err = typeof record["Error Message"] === "string" ? record["Error Message"] : "";
-  const hasData = Object.keys(record).some((key) => DATA_KEYS.has(key));
-  const blob = `${note}\n${info}`.trim();
+  const hasData =
+    Object.keys(record).some((key) => DATA_KEYS.has(key) || key.startsWith("Technical Analysis:"));
+  const blob = `${note}\n${info}\n${err}`.trim();
+  if (!hasData && /premium|subscribe to a premium|not available with your|entitlement/i.test(blob) && !/call frequency|per day|spread out your requests|rate limit/i.test(blob)) {
+    return { kind: "premium", message: (info || note || err).slice(0, 180) };
+  }
   if (!hasData && (note || /thank you for using alpha vantage|call frequency|api call frequency|rate limit|spread out your requests|premium endpoint|per minute|per day/i.test(blob))) {
     return { kind: "rate_limit", message: (note || info).slice(0, 180) };
   }

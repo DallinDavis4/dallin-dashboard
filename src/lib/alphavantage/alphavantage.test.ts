@@ -35,7 +35,9 @@ test("rate-limit notes are not treated as quotes", () => {
   assert.equal(classifyBody({ Note: "Thank you for using Alpha Vantage! Our standard API call frequency is 1 call per second." }).kind, "rate_limit");
   assert.equal(classifyBody({ Information: "Thank you for using Alpha Vantage! Please spread out your requests." }).kind, "rate_limit");
   assert.equal(classifyBody({ "Error Message": "Invalid API call." }).kind, "error");
+  assert.equal(classifyBody({ Information: "This is a premium endpoint. Please subscribe to a premium plan." }).kind, "premium");
   assert.equal(classifyBody({ "Global Quote": { "05. price": "10" } }).kind, "data");
+  assert.equal(classifyBody({ "Meta Data": { "1: Symbol": "IBM" }, "Technical Analysis: RSI": { "2026-12-23": { RSI: "55" } } }).kind, "data");
   assert.equal(classifyBody({ "Meta Data": { "1. Information": "Daily Prices" }, "Time Series (Daily)": {} }).kind, "data");
   assert.ok(cooldownMs("25 requests per day", T0) > 60_000);
   assert.equal(cooldownMs("1 call per second", T0), 60_000);
@@ -207,6 +209,84 @@ test("query strings reject a missing symbol and sort news tickers", () => {
   assert.equal(news.params.apikey, undefined);
   const daily = queryFor("daily", new URL("https://x.test/daily?symbol=spy"));
   assert.equal(daily.params.outputsize, "compact");
+});
+
+test("research queries stay on free-tier functions and reject premium indicators", () => {
+  const rsi = queryFor("indicator", new URL("https://x.test/indicator?symbol=ibm&indicator=rsi"));
+  assert.equal(rsi.fn, "RSI");
+  assert.equal(rsi.params.interval, "daily");
+  assert.equal(rsi.params.time_period, "14");
+  assert.equal(rsi.params.series_type, "close");
+  const atr = queryFor("indicator", new URL("https://x.test/indicator?symbol=IBM&indicator=ATR&interval=weekly&time_period=20"));
+  assert.equal(atr.fn, "ATR");
+  assert.equal(atr.params.series_type, undefined);
+  assert.throws(() => queryFor("indicator", new URL("https://x.test/indicator?symbol=IBM&indicator=MACD")), /invalid_indicator/);
+  assert.equal(queryFor("insider", new URL("https://x.test/insider?symbol=IBM")).fn, "INSIDER_TRANSACTIONS");
+  assert.equal(queryFor("insider", new URL("https://x.test/insider?symbol=IBM&mode=congress")).fn, "CONGRESS_TRADES");
+  assert.equal(queryFor("earnings-intel", new URL("https://x.test/earnings-intel?symbol=IBM&mode=estimates")).fn, "EARNINGS_ESTIMATES");
+  assert.equal(queryFor("earnings-intel", new URL("https://x.test/earnings-intel?symbol=IBM&mode=transcript&quarter=2026Q3")).params.quarter, "2026Q3");
+  assert.throws(() => queryFor("earnings-intel", new URL("https://x.test/earnings-intel?symbol=IBM&mode=transcript")), /invalid_quarter/);
+  const macro = queryFor("macro", new URL("https://x.test/macro"));
+  assert.equal(macro.fn, "TREASURY_YIELD");
+  assert.equal(macro.params.maturity, "10year");
+  assert.equal(queryFor("options", new URL("https://x.test/options?symbol=NVDA&metric=volume_oi")).fn, "REALTIME_VOLUME_OPEN_INTEREST_RATIO");
+});
+
+test("research payloads are trimmed before they reach chat", () => {
+  const rsi = normalizeAv(
+    "RSI",
+    {
+      "Meta Data": { "1: Symbol": "IBM", "3: Last Refreshed": "2026-12-23", "4: Interval": "daily", "5: Time Period": 14 },
+      "Technical Analysis: RSI": Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`2026-11-${String(i + 1).padStart(2, "0")}`, { RSI: String(40 + i) }])),
+    },
+    undefined,
+    { symbol: "IBM", interval: "daily", time_period: "14" },
+  );
+  assert.equal(rsi.ok, true);
+  if (rsi.ok) assert.equal((rsi.data.readings as unknown[]).length, 10);
+
+  const insider = normalizeAv(
+    "INSIDER_TRANSACTIONS",
+    { data: Array.from({ length: 15 }, (_, i) => ({ transaction_date: `2026-12-${String(i + 1).padStart(2, "0")}`, executive: "A", acquisition_or_disposal: i % 2 ? "S" : "P", shares: "10" })) },
+    undefined,
+    { symbol: "IBM" },
+  );
+  assert.equal(insider.ok, true);
+  if (insider.ok) {
+    assert.equal((insider.data.rows as { side: string }[]).length, 10);
+    assert.equal((insider.data.rows as { date: string; side: string }[])[0]?.date, "2026-12-15");
+    assert.equal((insider.data.rows as { side: string }[])[0]?.side, "buy");
+  }
+
+  const transcript = normalizeAv(
+    "EARNINGS_CALL_TRANSCRIPT",
+    { symbol: "IBM", quarter: "2024Q1", transcript: Array.from({ length: 12 }, (_, i) => ({ speaker: "CEO", title: "CEO", sentiment: "0.5", content: `Turn ${i} ${"word ".repeat(80)}` })) },
+    undefined,
+    { symbol: "IBM", quarter: "2024Q1" },
+  );
+  assert.equal(transcript.ok, true);
+  if (transcript.ok) {
+    assert.equal(transcript.data.truncated, true);
+    assert.ok((transcript.data.highlights as unknown[]).length <= 8);
+  }
+
+  const volume = normalizeAv(
+    "REALTIME_VOLUME_OPEN_INTEREST_RATIO",
+    { symbol: "NVDA", data: [{ contractID: "A", expiration: "2026-12-24", strike: "100", type: "call", volume_open_interest_ratio: "2.5" }, { contractID: "B", expiration: "2026-12-24", strike: "90", type: "put", volume_open_interest_ratio: "9" }] },
+    undefined,
+    { symbol: "NVDA" },
+  );
+  assert.equal(volume.ok, true);
+  if (volume.ok) assert.equal((volume.data.highest as { contract: string }[])[0]?.contract, "B");
+});
+
+test("a premium notice is not cached as success", async () => {
+  const store = createMemoryStore();
+  const fetchAv = async (): Promise<FetchResult> => ({ httpStatus: 200, body: { Information: "This is a premium endpoint. Please subscribe to any premium membership plan." } });
+  const result = await loadCached({ fn: "RSI", params: { symbol: "IBM", interval: "daily", time_period: "14", series_type: "close" }, store, fetchAv, normalize: normalizeAv, now: () => T0 });
+  assert.equal(result.status, 403);
+  assert.equal(result.body.error, "alpha_vantage_premium");
+  assert.equal((await store.usage(T0)).used, 1);
 });
 
 test("an unknown symbol is remembered so a repeat does not spend another request", async () => {
