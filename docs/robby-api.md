@@ -210,7 +210,19 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/approvals/IDEA
 
 ## Post a chat message
 
-`POST /api/robby/v1/messages` appends one assistant line to the owner's chat. With Supabase, the owner must already have signed in so the server can find that user. In local demo mode (no Supabase keys) it writes to the demo thread.
+`POST /api/robby/v1/messages` appends one assistant line. With Supabase, the owner must already have signed in so the server can find that user. In local demo mode (no Supabase keys) it writes to the demo thread.
+
+Send `account` to put the line on a trading tab. Omit it to keep the line in the general chat. The field was never renamed: `account` is the name to send.
+
+| `account` | Where it shows |
+| --- | --- |
+| `alpaca_paper` or `100k` | Alpaca tab, $100k book |
+| `alpaca_paper_1k` or `1k` | Alpaca tab, $1k book |
+| `mcp` | Robinhood tab |
+| `individual` | Robinhood tab |
+| omitted | General chat only |
+
+Alpaca notes never show on the Robinhood tab. A text-only body still returns 201.
 
 ```bash
 curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
@@ -219,14 +231,33 @@ curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
   -d '{ "text": "The VTI idea is on the panel as pending. I have not placed a trade." }'
 ```
 
-A weekly recap uses the same endpoint with `kind`. The Paper tab shows the latest one as Winnings and learnings. It is not mixed into the chat transcript.
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "text": "Mon Dec 28 close: $100k paper book equity update.", "account": "alpaca_paper" }'
+```
 
 ```bash
 curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
   -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{ "kind": "weekly_recap", "text": "Week of Dec 8: paper book up $42. Learned to keep the CSCO call defined-risk and not chase BTC." }'
+  -d '{ "text": "Mon Dec 28 close: $1k paper book equity update.", "account": "alpaca_paper_1k" }'
 ```
+
+The response is `{ "message": { "id", "role", "body", "kind", "account", "created_at" } }` with HTTP 201. `account` is null when the post omitted it.
+
+A weekly recap uses the same endpoint with `kind`. Include `account` so the recap stays on that book. An untagged recap still shows on the Alpaca $100k book as Winnings and learnings. Recaps are not mixed into the general chat transcript.
+
+```bash
+curl -sS -X POST https://dallin-dashboard.vercel.app/api/robby/v1/messages \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "kind": "weekly_recap", "account": "alpaca_paper", "text": "Week of Dec 8: paper book up $42. Learned to keep the CSCO call defined-risk and not chase BTC." }'
+```
+
+Apply `supabase/migrations/20261228220000_robby_message_account.sql` before posting with `account`. Deploy does not apply it. Until that column exists, a post with `account` returns 409 and names the migration. Text-only posts keep working.
+
 
 ## Post an option idea
 
@@ -661,3 +692,4 @@ Approve is refused for individual, option, and crypto ideas. The button is not s
 5. Optional: `ROBBY_MODEL`, a `provider/model` id from `https://ai-gateway.vercel.sh/v1/models`. The default is `anthropic/claude-sonnet-5.5`.
 6. Apply `supabase/migrations/20261213143000_robby_auto_source.sql` after the Alpaca paper migration. Deploy does not apply it. Until it is applied, autonomous orders cannot be saved (`source` `auto`). `ROBBY_AUTONOMOUS_PAPER=off` disables those routes. Leave it unset or `on` to allow paper only.
 7. Apply `supabase/migrations/20261216060000_alpha_vantage_cache.sql`. Deploy does not apply it. In Vercel, set `ALPHA_VANTAGE_API_KEY` (server-only, never `NEXT_PUBLIC_`) and redeploy. The free tier allows 25 requests per day. The trading panel and `/api/robby/v1/alphavantage/*` stay dark until both the migration and the key are in place.
+8. Apply `supabase/migrations/20261228220000_robby_message_account.sql` before Robby posts a chat line with `account`. Deploy does not apply it.

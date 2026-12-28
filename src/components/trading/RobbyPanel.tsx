@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useId, useState, useSyncExterna
 import { robbyAccountForSlot, SLOT_LABEL, type AlpacaSlot } from "@/lib/alpaca-accounts";
 import { defaultPositionTab, positionTab, type PositionTab } from "@/lib/portfolio";
 import { accountLabel, isAlpacaPaperAccount } from "@/lib/robby/accounts";
+import { notesForTab, weeklyForTab } from "@/lib/robby/message-target";
 import { canApprove, isPastExpiry, orderEcho } from "@/lib/robby/decide";
 import {
   actionedBy,
@@ -23,7 +24,7 @@ import {
 } from "@/lib/robby/idea-display";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
 import { usd } from "@/lib/robby/format";
-import type { RobbyIdea, RobbyState } from "@/lib/robby/types";
+import type { ChatLine, RobbyIdea, RobbyState } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
 import { AllocationRing } from "./AllocationRing";
 import { PositionTabs } from "./PositionTabs";
@@ -336,12 +337,36 @@ function ConfirmDialog({
   );
 }
 
+function RobbyNotes({ notes, weekly }: { notes: ChatLine[]; weekly: ChatLine | null }) {
+  if (!weekly && notes.length === 0) return null;
+  const recent = notes.slice(-6).reverse();
+  return (
+    <div className="glass hud space-y-3 p-4">
+      <div className="label">Robby notes</div>
+      {weekly && (
+        <div className="rounded-sm border border-violet/40 bg-violet/10 p-3">
+          <div className="label !text-violet">Winnings and learnings</div>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{weekly.body}</p>
+        </div>
+      )}
+      {recent.map((note) => (
+        <div key={note.id} className="rounded-sm border border-white/10 bg-black/30 p-3">
+          <div className="label mb-1 !text-[9px]">{note.account ? accountLabel(note.account) : "Robby"}</div>
+          <p className="whitespace-pre-wrap break-words text-sm text-ink">{note.body}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function RobinhoodBook({
   state,
   ideas,
+  notes,
 }: {
   state: RobbyState | null;
   ideas: ReactNode;
+  notes: ReactNode;
 }) {
   const accounts = (state?.snapshot?.accounts ?? []).filter((account) => !isAlpacaPaperAccount(account.account));
   const equity = accounts.reduce((n, account) => n + account.equity_usd, 0);
@@ -418,7 +443,10 @@ function RobinhoodBook({
           </ul>
         )}
       </div>
-      <div className="order-3 min-w-0 xl:col-span-2">{ideas}</div>
+      <div className="order-3 min-w-0 xl:col-span-2 space-y-4">
+        {notes}
+        {ideas}
+      </div>
     </div>
   );
 }
@@ -507,6 +535,9 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
 
   const paperAccount = robbyAccountForSlot(slot);
   const ideas = (state?.ideas ?? []).filter((idea) => (lane === "paper" ? idea.account === paperAccount : !isAlpacaPaperAccount(idea.account)));
+  const tab = lane === "paper" ? ({ lane: "paper", paperAccount } as const) : ({ lane: "advice" } as const);
+  const tabNotes = notesForTab(state?.notes ?? [], tab);
+  const tabWeekly = weeklyForTab(state?.notes ?? [], tab) ?? (lane === "paper" && paperAccount === "alpaca_paper" ? (state?.weekly ?? null) : null);
   const paperGroups = groupPaperIdeas(ideas);
   const counts = paperIdeaCounts(ideas);
   const adviceOpen = ideas.filter((idea) => idea.status === "pending" || idea.status === "approved");
@@ -535,6 +566,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
       {lane === "advice" ? (
         <RobinhoodBook
           state={state}
+          notes={<RobbyNotes notes={tabNotes} weekly={tabWeekly} />}
           ideas={
             <div className="glass hud space-y-4 p-4">
               <div className="label">Advice</div>
@@ -554,100 +586,97 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
           }
         />
       ) : (
-        <div className={cn("glass hud h-full", collapsed ? "p-3" : "space-y-4 p-4")}>
-          <button
-            type="button"
-            className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
-            aria-expanded={ideasOpen}
-            aria-controls={panelId}
-            onClick={() => setPaperIdeasOpen(!ideasOpen)}
-          >
-            <ChevronDown className={cn("size-4 shrink-0 text-cyan transition-transform", ideasOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
-            <span className="label whitespace-nowrap">Paper ideas</span>
-            <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
-            {collapsed && (
-              <span className="basis-full pl-6 font-mono text-[11px] leading-snug text-ink-dim sm:ml-auto sm:basis-auto sm:pl-0">
-                {state == null ? "Loading…" : paperIdeaCountSummary(counts)}
-              </span>
-            )}
-          </button>
-          <AnimatePresence initial={false}>
-            {!collapsed && (
-              <motion.div
-                id={panelId}
-                key="paper-ideas-body"
-                initial={reduce ? false : { height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={reduce ? undefined : { height: 0, opacity: 0 }}
-                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-4 overflow-hidden"
-              >
-                <p className="text-sm text-ink-dim">
-                  Ideas wait for your review. Actioned trades are orders already sent on the Alpaca {SLOT_LABEL[slot]} paper account.
-                </p>
-                {state?.weekly && (
-                  <div className="rounded-sm border border-violet/40 bg-violet/10 p-3">
-                    <div className="label !text-violet">Winnings and learnings</div>
-                    <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{state.weekly.body}</p>
-                  </div>
-                )}
-                {state == null ? (
-                  <span className="label animate-pulse">Loading ideas…</span>
-                ) : (
-                  <>
-                    <IdeaGroup
-                      title="Ideas · not yet traded"
-                      hint="Pending proposals waiting for you to approve or reject."
-                      empty={`No ideas waiting on the ${SLOT_LABEL[slot]} account.`}
-                      ideas={paperGroups.ideas}
-                      now={now}
-                      busy={busy}
-                      onApprove={onApprove}
-                      onReject={(next) => void reject(next)}
-                    />
-                    <IdeaGroup
-                      title="Actioned by Robby · working"
-                      hint="Orders already placed. These are still open at Alpaca."
-                      ideas={paperGroups.working}
-                      now={now}
-                      busy={busy}
-                      collapsible
-                      onApprove={() => {}}
-                      onReject={() => {}}
-                    />
-                    <IdeaGroup
-                      title="Actioned by Robby · filled"
-                      hint="Orders that already filled."
-                      ideas={paperGroups.filled}
-                      now={now}
-                      busy={busy}
-                      collapsible
-                      onApprove={() => {}}
-                      onReject={() => {}}
-                    />
-                    {paperGroups.closed.length > 0 && (
-                      <div className="space-y-3 border-t border-edge/60 pt-3">
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-2 text-left"
-                          aria-expanded={closedOpen}
-                          onClick={() => setClosedOpen((open) => !open)}
-                        >
-                          <ChevronDown className={cn("size-3.5 shrink-0 text-ink-faint transition-transform", closedOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
-                          <span className="label">Closed · rejected, failed, expired</span>
-                          <span className="ml-auto font-mono text-[11px] text-ink-faint">{paperGroups.closed.length}</span>
-                        </button>
-                        {closedOpen &&
-                          paperGroups.closed.slice(0, 8).map((idea) => (
-                            <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} muted onApprove={() => {}} onReject={() => {}} />
-                          ))}
-                      </div>
-                    )}
-                  </>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
+        <div className="space-y-4">
+          <RobbyNotes notes={tabNotes} weekly={tabWeekly} />
+          <div className={cn("glass hud h-full", collapsed ? "p-3" : "space-y-4 p-4")}>
+            <button
+              type="button"
+              className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
+              aria-expanded={ideasOpen}
+              aria-controls={panelId}
+              onClick={() => setPaperIdeasOpen(!ideasOpen)}
+            >
+              <ChevronDown className={cn("size-4 shrink-0 text-cyan transition-transform", ideasOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
+              <span className="label whitespace-nowrap">Paper ideas</span>
+              <span className="rounded-sm border border-amber/50 px-1.5 py-0.5 font-display text-[9px] tracking-[0.16em] text-amber">PAPER</span>
+              {collapsed && (
+                <span className="basis-full pl-6 font-mono text-[11px] leading-snug text-ink-dim sm:ml-auto sm:basis-auto sm:pl-0">
+                  {state == null ? "Loading…" : paperIdeaCountSummary(counts)}
+                </span>
+              )}
+            </button>
+            <AnimatePresence initial={false}>
+              {!collapsed && (
+                <motion.div
+                  id={panelId}
+                  key="paper-ideas-body"
+                  initial={reduce ? false : { height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={reduce ? undefined : { height: 0, opacity: 0 }}
+                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  className="space-y-4 overflow-hidden"
+                >
+                  <p className="text-sm text-ink-dim">
+                    Ideas wait for your review. Actioned trades are orders already sent on the Alpaca {SLOT_LABEL[slot]} paper account.
+                  </p>
+                  {state == null ? (
+                    <span className="label animate-pulse">Loading ideas…</span>
+                  ) : (
+                    <>
+                      <IdeaGroup
+                        title="Ideas · not yet traded"
+                        hint="Pending proposals waiting for you to approve or reject."
+                        empty={`No ideas waiting on the ${SLOT_LABEL[slot]} account.`}
+                        ideas={paperGroups.ideas}
+                        now={now}
+                        busy={busy}
+                        onApprove={onApprove}
+                        onReject={(next) => void reject(next)}
+                      />
+                      <IdeaGroup
+                        title="Actioned by Robby · working"
+                        hint="Orders already placed. These are still open at Alpaca."
+                        ideas={paperGroups.working}
+                        now={now}
+                        busy={busy}
+                        collapsible
+                        onApprove={() => {}}
+                        onReject={() => {}}
+                      />
+                      <IdeaGroup
+                        title="Actioned by Robby · filled"
+                        hint="Orders that already filled."
+                        ideas={paperGroups.filled}
+                        now={now}
+                        busy={busy}
+                        collapsible
+                        onApprove={() => {}}
+                        onReject={() => {}}
+                      />
+                      {paperGroups.closed.length > 0 && (
+                        <div className="space-y-3 border-t border-edge/60 pt-3">
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-2 text-left"
+                            aria-expanded={closedOpen}
+                            onClick={() => setClosedOpen((open) => !open)}
+                          >
+                            <ChevronDown className={cn("size-3.5 shrink-0 text-ink-faint transition-transform", closedOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
+                            <span className="label">Closed · rejected, failed, expired</span>
+                            <span className="ml-auto font-mono text-[11px] text-ink-faint">{paperGroups.closed.length}</span>
+                          </button>
+                          {closedOpen &&
+                            paperGroups.closed.slice(0, 8).map((idea) => (
+                              <IdeaCard key={idea.id} idea={idea} now={now} busy={busy} muted onApprove={() => {}} onReject={() => {}} />
+                            ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       )}
       <AnimatePresence>

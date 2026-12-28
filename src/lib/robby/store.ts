@@ -5,6 +5,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { readSpreadOrder } from "./defined-risk";
 import { columnOrderType, readEquityOrder } from "./equity-stop";
 import { optionsSchema } from "./schema";
+import { isMessageAccount } from "./message-target";
 import { ROBBY_ACCOUNTS, type ChatLine, type OptionsStructure, type OrderSnapshot, type PortfolioSnapshot, type RobbyAccount, type RobbyIdea, type RobbyStatus } from "./types";
 
 export interface RobbyStore {
@@ -101,13 +102,13 @@ const memoryStore: RobbyStore = {
   },
   async listMessages(userKey, limit) {
     const rows = memory().messages.get(userKey) ?? [];
-    return rows.slice(-limit).map((row) => ({ ...row, kind: row.kind ?? "chat" }));
+    return rows.slice(-limit).map((row) => ({ ...row, kind: row.kind ?? "chat", account: row.account ?? null }));
   },
   async appendMessage(userKey, line) {
     const state = memory();
     const rows = state.messages.get(userKey) ?? [];
     if (rows.some((row) => row.id === line.id)) return;
-    rows.push({ ...line, kind: line.kind ?? "chat" });
+    rows.push({ ...line, kind: line.kind ?? "chat", account: line.account ?? null });
     state.messages.set(userKey, rows.slice(-200));
   },
 };
@@ -327,26 +328,44 @@ const supabaseStore: RobbyStore = {
     };
   },
   async listMessages(userKey, limit) {
-    const { data, error } = await db()
+    const selected = await db()
       .from("robby_messages")
-      .select("id, role, body, created_at")
+      .select("id, role, body, kind, account, created_at")
       .eq("user_key", userKey)
       .order("created_at", { ascending: false })
       .limit(limit);
-    if (error) fail("list messages", error);
-    return (data as Record<string, unknown>[])
+    const missingAccount = selected.error && /account/i.test(selected.error.message);
+    const result = missingAccount
+      ? await db()
+          .from("robby_messages")
+          .select("id, role, body, kind, created_at")
+          .eq("user_key", userKey)
+          .order("created_at", { ascending: false })
+          .limit(limit)
+      : selected;
+    if (result.error) fail("list messages", result.error);
+    return (result.data as Record<string, unknown>[])
       .reverse()
       .map((row) => ({
         id: String(row.id),
         role: row.role === "assistant" ? "assistant" : "user",
         body: String(row.body),
         kind: row.kind === "weekly_recap" ? "weekly_recap" : "chat",
+        account: isMessageAccount(row.account) ? row.account : null,
         created_at: String(row.created_at),
       }));
   },
   async appendMessage(userKey, line) {
     const { error } = await db().from("robby_messages").upsert(
-      { id: line.id, user_key: userKey, role: line.role, body: line.body, kind: line.kind, created_at: line.created_at } as never,
+      {
+        id: line.id,
+        user_key: userKey,
+        role: line.role,
+        body: line.body,
+        kind: line.kind,
+        account: line.account ?? null,
+        created_at: line.created_at,
+      } as never,
       { onConflict: "id", ignoreDuplicates: true },
     );
     if (error) fail("save message", error);

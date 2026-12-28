@@ -100,6 +100,7 @@ export async function loadState(): Promise<RobbyState> {
       connected: hasAlpaca(),
     },
     weekly: null,
+    notes: [],
   };
 }
 
@@ -228,18 +229,25 @@ export async function ownerChatKey(): Promise<string> {
   return user.id;
 }
 
-export async function latestWeekly(userKey: string): Promise<ChatLine | null> {
-  const lines = await getRobbyStore().listMessages(userKey, 200);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i].kind === "weekly_recap") return lines[i];
-  }
-  return null;
+export async function listOwnerMessages(userKey: string): Promise<ChatLine[]> {
+  return getRobbyStore().listMessages(userKey, 200);
 }
 
 export async function listChat(userKey: string): Promise<ChatLine[]> {
-  return (await getRobbyStore().listMessages(userKey, 200)).filter((line) => line.kind !== "weekly_recap");
+  return (await listOwnerMessages(userKey)).filter((line) => line.kind !== "weekly_recap" && line.account == null);
 }
 
 export async function addChat(userKey: string, line: ChatLine): Promise<void> {
-  await getRobbyStore().appendMessage(userKey, line);
+  try {
+    await getRobbyStore().appendMessage(userKey, { ...line, account: line.account ?? null });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (line.account && /account/i.test(message)) {
+      throw new RobbyError(
+        "Apply supabase/migrations/20261228220000_robby_message_account.sql before posting a message with account. Deploy does not apply it.",
+        409,
+      );
+    }
+    throw error;
+  }
 }
