@@ -3,7 +3,8 @@ import { etDateString, tradingDayClose } from "./expiry";
 import { classifyInstrument } from "./instrument";
 import { occMatches } from "./occ";
 import { isPaperLedger } from "@/lib/alpaca-accounts";
-import { ROBBY_ACCOUNTS, type IdeaDraft, type OptionsStructure } from "./types";
+import { normalizeMessageAccount } from "./message-target";
+import { ROBBY_ACCOUNTS, type IdeaDraft, type OptionsStructure, type RobbyAccount } from "./types";
 
 const ticker = z
   .string()
@@ -128,10 +129,19 @@ export const resultBodySchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("failed"), reason: z.string().trim().min(1).max(500) }).strict(),
 ]);
 
+const messageAccountSchema = z
+  .string()
+  .trim()
+  .refine((value) => normalizeMessageAccount(value) != null, {
+    message: "account must be alpaca_paper, alpaca_paper_1k, mcp, or individual",
+  })
+  .transform((value) => normalizeMessageAccount(value) as RobbyAccount);
+
 export const externalMessageSchema = z
   .object({
     text: z.string().trim().min(1).max(4000),
     kind: z.enum(["chat", "weekly_recap"]).optional(),
+    account: messageAccountSchema.optional(),
   })
   .strict();
 

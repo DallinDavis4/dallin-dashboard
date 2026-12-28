@@ -86,7 +86,7 @@ export async function POST(req: Request) {
       throw new RobbyError(error instanceof Error ? error.message : "bad model", 500);
     }
 
-    await addChat(who.key, { id: message.id, role: "user", body: text, kind: "chat", created_at: new Date().toISOString() });
+    await addChat(who.key, { id: message.id, role: "user", body: text, kind: "chat", account: null, created_at: new Date().toISOString() });
     const [history, state] = await Promise.all([listChat(who.key), loadState()]);
     const context =
       desk.value.desk === "alpaca" ? await loadAlpacaChatContext(desk.value, state.ideas) : portfolioContext(state.ideas, state.snapshot);
@@ -140,7 +140,7 @@ export async function POST(req: Request) {
             const body = (reply || fallback).slice(0, 8000);
             if (!body) return;
             const id = /^[A-Za-z0-9_-]{1,80}$/.test(assistant.id) ? assistant.id : crypto.randomUUID();
-            await addChat(who.key, { id, role: "assistant", body, kind: "chat", created_at: new Date().toISOString() });
+            await addChat(who.key, { id, role: "assistant", body, kind: "chat", account: null, created_at: new Date().toISOString() });
           } catch (error) {
             console.error("[robby] save reply", error instanceof Error ? error.message : "error");
           }

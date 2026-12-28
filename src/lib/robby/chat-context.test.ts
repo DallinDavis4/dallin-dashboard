@@ -192,6 +192,8 @@ test("Alpaca chat backend stays wired to the selected paper book", async () => {
   const chat = await readFile(path.join(root, "components/trading/RobbyChat.tsx"), "utf8");
   const route = await readFile(path.join(root, "app/api/robby/chat/route.ts"), "utf8");
   assert.match(panel, /lane === "paper"/);
+  assert.match(panel, /notesForTab/);
+  assert.match(panel, /Robby notes/);
   assert.doesNotMatch(panel, /Ask Robby/);
   assert.doesNotMatch(trading, /Ask Robby|PaperAskRobby|RobbyChat/);
   assert.match(chat, /desk === "alpaca" \? \{ account: slot \}/);

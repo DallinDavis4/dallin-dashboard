@@ -197,6 +197,8 @@ export interface ChatLine {
   body: string;
   created_at: string;
   kind: "chat" | "weekly_recap";
+  /** Null keeps the line in the general chat. A ledger id puts it on that account tab. */
+  account: RobbyAccount | null;
 }
 
 export interface RobbyState {
@@ -205,4 +207,6 @@ export interface RobbyState {
   server_time: string;
   trading: { mode: "paper" | "live"; max_order_usd: number; paper_max_order_usd: number; connected: boolean };
   weekly: ChatLine | null;
+  /** Account-tagged chat lines and weekly recaps for the trading tabs. */
+  notes: ChatLine[];
 }

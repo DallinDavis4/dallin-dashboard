@@ -17,6 +17,7 @@ export async function POST(req: Request) {
       role: "assistant" as const,
       body: parsed.data.text,
       kind: parsed.data.kind ?? "chat",
+      account: parsed.data.account ?? null,
       created_at: new Date().toISOString(),
     };
     await addChat(await ownerChatKey(), message);
