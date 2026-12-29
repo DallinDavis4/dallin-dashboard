@@ -275,8 +275,11 @@ test("robby routes require a session or the bearer token, and never import a bro
   assert.ok(routes.length >= 8);
   for (const file of routes) {
     const text = await readFile(file, "utf8");
-    assert.match(text, /assertRobby|requireOwnerRead|requireOwnerWrite/, path.relative(root, file));
+    assert.match(text, /assertRobby|requireOwnerRead|requireOwnerWrite|robbyAlpacaMarketGet/, path.relative(root, file));
   }
+
+  const marketRoute = await readFile(path.join(root, "lib/robby/alpaca-market-route.ts"), "utf8");
+  assert.match(marketRoute, /assertRobby/);
 
   const surface = [
     ...(await filesUnder(path.join(root, "lib/robby"))),

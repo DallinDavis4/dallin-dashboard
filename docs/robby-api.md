@@ -591,6 +591,200 @@ A stock or crypto close uses Alpaca's close-position endpoint (`DELETE /v2/posit
 
 A close cancels open child stop orders on that symbol first, and the rest of their bracket or OTO group, so the shares are free to sell. A standalone stop, stop-limit, or trailing stop on the symbol is canceled too. A plain limit order with no parent is left in place. `GET /api/robby/v1/alpaca` asks Alpaca for nested orders, so open stops and child legs come back with `stop_price`, `trail_price`, `trail_percent`, `order_class`, `parent_order_id`, and `legs`.
 
+## Alpaca market data
+
+These routes are read-only proxies of Alpaca's Market Data API (`https://data.alpaca.markets`) plus the trading calendar. They use the same bearer token as the rest of this API. They use the paper-account keys already on the server (`ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY`, or the $1k pair when `account=1k`). They never return those keys, and they never place, cancel, or stage an order.
+
+Each request makes **one** Alpaca call. Historical bars, option-chain snapshots, and corporate actions can return `next_page_token`. Pass that value back as `page_token` to get the next page. Do not expect the server to walk years of minute bars in one request.
+
+Successful responses are Alpaca's JSON, unchanged. A failed Alpaca call keeps Alpaca's HTTP status and `message`, including `403` when the plan does not include the requested feed. Local validation errors are `400` `{ "error": "..." }`. A missing or wrong bearer token is `401`.
+
+Omit `account`, or pass `100k`, to use the original paper keys. Pass `?account=1k` to use the $1k paper keys. Market data is the same product either way; the query only chooses which key pair signs the Alpaca request.
+
+### Feeds and plan limits
+
+Alpaca's free Basic plan (the default for paper and live trading accounts) includes:
+
+- Stocks: real-time **IEX**. Latest SIP quotes, trades, and snapshots need Algo Trader Plus. Historical SIP is allowed when `end` is at least 15 minutes old. `delayed_sip` is SIP delayed 15 minutes.
+- Options: the free **indicative** feed. OPRA needs a subscription. Historical option data starts in February 2024.
+- Historical stock bars go back to 2016. Basic historical rate limit is 200 requests per minute.
+
+These routes default stock `feed` to `iex` and option `feed` to `indicative`, which Basic can use. Pass `feed=sip` or `feed=opra` when the account has that data. If it does not, Alpaca's 403 is returned as-is.
+
+`GET /api/robby/v1/alpaca/options` is the older reshaped chain (contracts array). Use `/options/snapshots` below when you want Alpaca's raw chain payload.
+
+### Stock bars
+
+`GET /api/robby/v1/alpaca/bars`
+
+| Param | Notes |
+| --- | --- |
+| `symbols` | Required. One ticker or a comma-separated list, up to 100. `symbol` is accepted as an alias. |
+| `timeframe` | Required. `1Min`, `5Min`, `15Min`, `1Hour`, or `1Day`. |
+| `start`, `end` | Optional. `YYYY-MM-DD` or RFC-3339. |
+| `limit` | Optional. Default 1000, max 10000. Counts bars across all symbols on this page. |
+| `adjustment` | Optional. `raw` (default), `split`, `dividend`, `spin-off`, `all`, or a comma list such as `split,dividend`. |
+| `feed` | Optional. `iex` (default), `sip`, or `delayed_sip`. |
+| `page_token` | Optional. The previous response's `next_page_token`. |
+| `sort` | Optional. `asc` (Alpaca default) or `desc`. |
+| `asof` | Optional. `YYYY-MM-DD` symbol-mapping date. |
+| `account` | Optional. `100k` or `1k`. |
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/bars?symbols=AAPL,MSFT&timeframe=1Min&start=2024-01-02&end=2024-01-03&limit=1000&feed=iex" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "bars": {
+    "AAPL": [
+      { "t": "2024-01-02T14:30:00Z", "o": 187.15, "h": 187.44, "l": 187.01, "c": 187.20, "v": 123456, "n": 890, "vw": 187.22 }
+    ]
+  },
+  "next_page_token": "QUFQTHwxfE1pbnwyMDI0LTAxLTAyVDE0OjMwOjAwLjAwMDAwMDAwMFo="
+}
+```
+
+When `next_page_token` is a non-empty string, call the same URL again with `page_token` set to that value. Stop when it is null.
+
+### Latest stock quotes, trades, and snapshots
+
+`GET /api/robby/v1/alpaca/quotes`  
+`GET /api/robby/v1/alpaca/trades`  
+`GET /api/robby/v1/alpaca/snapshots`
+
+`symbols` is required (comma-separated, up to 100). `feed` defaults to `iex`. `delayed_sip` and `sip` are accepted; latest SIP needs Algo Trader Plus.
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/quotes?symbols=AAPL,SPY" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "quotes": {
+    "AAPL": { "t": "2026-12-29T15:00:00.123456789Z", "ax": "V", "ap": 190.12, "as": 200, "bx": "V", "bp": 190.10, "bs": 100 }
+  }
+}
+```
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/trades?symbols=AAPL" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "trades": {
+    "AAPL": { "t": "2026-12-29T15:00:00.123456789Z", "x": "V", "p": 190.11, "s": 100, "c": ["@"], "i": 123, "z": "C" }
+  }
+}
+```
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/snapshots?symbols=AAPL,SPY" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+A snapshot includes `latestTrade`, `latestQuote`, `minuteBar`, `dailyBar`, and `prevDailyBar` for each symbol.
+
+### Option bars
+
+`GET /api/robby/v1/alpaca/options/bars`
+
+`symbols` is required: OCC contract symbols, comma-separated, up to 100. `timeframe` is required (`1Min`, `5Min`, `15Min`, `1Hour`, `1Day`). Optional `start`, `end`, `limit` (default 1000, max 10000), `page_token`, and `sort`. Alpaca's option bars endpoint does not take a `feed` parameter. History starts in February 2024.
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/options/bars?symbols=AAPL270116C00200000&timeframe=1Day&start=2024-02-01&limit=1000" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "bars": {
+    "AAPL270116C00200000": [
+      { "t": "2024-02-01T05:00:00Z", "o": 12.4, "h": 12.8, "l": 12.1, "c": 12.6, "v": 40, "n": 18, "vw": 12.5 }
+    ]
+  },
+  "next_page_token": null
+}
+```
+
+### Option chain snapshots
+
+`GET /api/robby/v1/alpaca/options/snapshots`
+
+`symbol` is the underlying ticker. Optional filters: `feed` (`indicative` default, or `opra`), `type` (`call` or `put`), `expiration_date`, `expiration_date_gte`, `expiration_date_lte`, `strike_price_gte`, `strike_price_lte`, `limit` (default 100, max 1000), `page_token`. Each contract snapshot includes the latest quote, latest trade, implied volatility, and greeks when Alpaca sends them.
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/options/snapshots?symbol=AAPL&feed=indicative&type=call&expiration_date_gte=2027-01-01&expiration_date_lte=2027-03-31&strike_price_gte=180&strike_price_lte=220&limit=100" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "snapshots": {
+    "AAPL270116C00200000": {
+      "latestQuote": { "bp": 12.4, "ap": 12.6 },
+      "latestTrade": { "p": 12.5 },
+      "impliedVolatility": 0.24,
+      "greeks": { "delta": 0.55, "gamma": 0.02, "theta": -0.04, "vega": 0.18, "rho": 0.09 }
+    }
+  },
+  "next_page_token": null
+}
+```
+
+### Latest option quotes
+
+`GET /api/robby/v1/alpaca/options/quotes`
+
+`symbols` is required (OCC contracts, up to 100). `feed` defaults to `indicative`. Pass `feed=opra` only if the account has OPRA.
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/options/quotes?symbols=AAPL270116C00200000&feed=indicative" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+{
+  "quotes": {
+    "AAPL270116C00200000": { "t": "2026-12-29T15:00:00.123456789Z", "bp": 12.4, "ap": 12.6, "bs": 10, "as": 12 }
+  }
+}
+```
+
+### Corporate actions
+
+`GET /api/robby/v1/alpaca/corporate-actions`
+
+Optional `symbols`, `types` (comma-separated, for example `forward_split,cash_dividend`), `start`, `end` (`YYYY-MM-DD`), `limit` (default 100, max 1000), `page_token`, `sort`, and `data_quality` (`complete` or `all`).
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/corporate-actions?symbols=AAPL&types=forward_split,cash_dividend&start=2020-01-01&end=2026-12-31" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+The body is Alpaca's `{ "corporate_actions": { ... }, "next_page_token": ... }`.
+
+### Trading calendar
+
+`GET /api/robby/v1/alpaca/calendar`
+
+Optional `start` and `end` (`YYYY-MM-DD`). This calls Alpaca's trading calendar, not the market-data host. The body is an array of session objects with `date`, `open`, and `close`.
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/alpaca/calendar?start=2026-12-01&end=2026-12-31" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+```json
+[
+  { "date": "2026-12-01", "open": "09:30", "close": "16:00" }
+]
+```
+
 ## Alpha Vantage market data
 
 These routes are read-only. They do not place, cancel, or stage an order. They are neutral market data: the same numbers for a lead on the Alpaca tab or the Robinhood tab. Account-specific books stay on their own tabs.
