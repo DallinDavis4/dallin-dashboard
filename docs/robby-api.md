@@ -670,11 +670,94 @@ curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/alphavantage/usage \
 
 The trading page reads the same cache through the owner's session, not this bearer token: `GET /api/trading/alphavantage/movers`, `/news`, `/quote`, `/overview`, and `/usage`.
 
+## Research watchlist
+
+The research watchlist is shared across the $100k and $1k paper books. `PUT` or `POST /api/robby/v1/watchlist` replaces the whole list. `GET` returns the latest list, or `{ "watchlist": null }` before the first write.
+
+Each entry needs `ticker`, `sleeve_fit` (`core`, `unicorn`, `option`, `day`, or `multiple`), `source`, `added_at`, `thesis`, `buy_trigger`, `kill_signal`, `status` (`watching`, `bought`, `passed`, or `removed`), and `last_reviewed`. `catalyst`, `catalyst_date`, `current_price`, and `distance_to_trigger` are optional. Dates are `YYYY-MM-DD` or an ISO timestamp. `distance_to_trigger` is a signed percent, so `-2.1` means 2.1% below the buy trigger. Weights are not used here.
+
+```bash
+curl -sS -X PUT https://dallin-dashboard.vercel.app/api/robby/v1/watchlist \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "as_of": "2026-12-29T20:00:00Z",
+    "entries": [
+      {
+        "ticker": "VTI",
+        "sleeve_fit": "core",
+        "source": "s&p1500_screen",
+        "added_at": "2026-12-20",
+        "thesis": "Broad market core holding.",
+        "buy_trigger": "Pullback to the 50-day.",
+        "kill_signal": "Close below the 200-day.",
+        "status": "watching",
+        "last_reviewed": "2026-12-29",
+        "current_price": 292.4,
+        "distance_to_trigger": -1.8
+      },
+      {
+        "ticker": "RKLB",
+        "sleeve_fit": "unicorn",
+        "source": "unicorn_screen",
+        "added_at": "2026-12-22",
+        "thesis": "Launch cadence still compounding.",
+        "buy_trigger": "Hold above 28 after earnings.",
+        "kill_signal": "Guidance cut or a failed launch cluster.",
+        "catalyst": "Q4 earnings",
+        "catalyst_date": "2027-02-20",
+        "status": "watching",
+        "last_reviewed": "2026-12-28"
+      }
+    ]
+  }'
+```
+
+```bash
+curl -sS https://dallin-dashboard.vercel.app/api/robby/v1/watchlist \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+The Alpaca tab shows this list under the book, with sleeve and status filters. It does not appear on the Robinhood tab.
+
+Apply `supabase/migrations/20261229230000_robby_watchlist_sleeves.sql` before the first write. Deploy does not apply it. Until that file is applied, these routes return 409 and name the migration.
+
+## Sleeve mix
+
+`PUT` or `POST /api/robby/v1/sleeves` stores the latest mix for one paper book. `GET /api/robby/v1/sleeves?account=1k` reads it. Omit `account`, or pass `100k`, for the $100k book. `account` may also be `alpaca_paper` or `alpaca_paper_1k`. If the query and the body both set it, they must match.
+
+`actual` and `target` are fractions from 0 to 1, not percents. Send all four sleeves: `core`, `unicorn`, `options`, and `day`. Targets come from the payload, so a later guideline can change without a code change. `note` is optional and is for intentional drift.
+
+```bash
+curl -sS -X PUT "https://dallin-dashboard.vercel.app/api/robby/v1/sleeves?account=100k" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "100k",
+    "as_of": "2026-12-29T20:00:00Z",
+    "note": "Day-trade cash is high after two stops. Leaving it until Friday.",
+    "sleeves": [
+      { "sleeve": "core", "actual": 0.38, "target": 0.40 },
+      { "sleeve": "unicorn", "actual": 0.12, "target": 0.15 },
+      { "sleeve": "options", "actual": 0.22, "target": 0.25 },
+      { "sleeve": "day", "actual": 0.28, "target": 0.20 }
+    ]
+  }'
+```
+
+```bash
+curl -sS "https://dallin-dashboard.vercel.app/api/robby/v1/sleeves?account=1k" \
+  -H "Authorization: Bearer YOUR_ROBBY_API_TOKEN"
+```
+
+The Alpaca tab shows the selected book's mix as one stacked bar and a small actual-versus-target table. The same migration as the watchlist creates this table.
+
 ## What the dashboard does
 
 These routes use Dallin's signed-in session, not the bearer token. A signed-out caller gets 401. Demo mode has no session and cannot place an order, including a production process started with `ALLOW_DEMO_BUILD`.
 
 - `GET /api/robby/state` — ideas, the latest snapshot, and whether Alpaca is paper or live
+- `GET /api/robby/desk?account=100k` — the shared research watchlist and that book's sleeve mix. The Alpaca tab reads this with the owner's session.
 - `GET /api/robby/chat` and `POST /api/robby/chat` — the owner's chat. The model can save a pending idea. It can also call read-only market tools on both the Robinhood and Alpaca tabs: Alpha Vantage (`lookupTicker`, `getMarketMovers`, `getNewsSentiment`, `getTechnicalIndicator`, `getInsiderActivity`, `getEarningsIntel`, `getMacroIndicator`, `getOptionsSentiment`) and Alpaca (`getAlpacaBars`, `getAlpacaMarketNews`). It can search the live web with `webSearch`, which is AI Gateway Perplexity search (`gateway.tools.perplexitySearch`). That search uses the existing AI Gateway key or Vercel OIDC and needs no extra env var. Alpha Vantage tools reuse the same cache and 25/day guard as `/api/trading/alphavantage/*`. Extra research lookups stay on demand. Alpaca tools reuse `getBars`, `latestPrice`, and `getNews`. These feeds are leads to cross-check, not a single source of truth. A price check uses `lookupTicker` without fundamentals. Chat still cannot place an order.
 - `POST /api/robby/ideas/{id}/approve` — body is the exact order on the confirm dialog. A mismatch returns 409. For an `alpaca_paper` equity, option, or crypto idea, a matching confirm places the Alpaca order and stores `alpaca_order_id` and `alpaca_status`. A fill or a failure shows on the idea. `mcp` and `individual` ideas are refused.
 - `POST /api/robby/ideas/{id}/reject` — body `{}`
@@ -693,3 +776,4 @@ Approve is refused for individual, option, and crypto ideas. The button is not s
 6. Apply `supabase/migrations/20261213143000_robby_auto_source.sql` after the Alpaca paper migration. Deploy does not apply it. Until it is applied, autonomous orders cannot be saved (`source` `auto`). `ROBBY_AUTONOMOUS_PAPER=off` disables those routes. Leave it unset or `on` to allow paper only.
 7. Apply `supabase/migrations/20261216060000_alpha_vantage_cache.sql`. Deploy does not apply it. In Vercel, set `ALPHA_VANTAGE_API_KEY` (server-only, never `NEXT_PUBLIC_`) and redeploy. The free tier allows 25 requests per day. The trading panel and `/api/robby/v1/alphavantage/*` stay dark until both the migration and the key are in place.
 8. Apply `supabase/migrations/20261228220000_robby_message_account.sql` before Robby posts a chat line with `account`. Deploy does not apply it.
+9. Apply `supabase/migrations/20261229230000_robby_watchlist_sleeves.sql` before Robby posts the research watchlist or a sleeve mix. Deploy does not apply it.

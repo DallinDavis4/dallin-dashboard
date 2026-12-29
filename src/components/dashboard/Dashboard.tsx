@@ -17,6 +17,7 @@ import { NewsLeads } from "@/components/trading/NewsLeads";
 import { GlassTabs } from "@/components/trading/GlassTabs";
 import { PaperAccountSwitch } from "@/components/trading/PaperAccountSwitch";
 import { TradingPanel } from "@/components/trading/TradingPanel";
+import { AlpacaDesk } from "@/components/trading/AlpacaDesk";
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 
 const RobbyPanel = dynamic(() => import("@/components/trading/RobbyPanel").then((m) => m.RobbyPanel), {
@@ -112,6 +113,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
                     slot={paperSlot}
                     aside={<RobbyPanel key={`paper-ideas-${paperSlot}`} lane="paper" slot={paperSlot} />}
                   />
+                  <AlpacaDesk key={`paper-desk-${paperSlot}`} slot={paperSlot} />
                 </div>
                 </div>
                 {account === "robinhood" ? <NewsLeads /> : null}
