@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import type { AlpacaSlot } from "@/lib/alpaca-accounts";
 import { fetchTrading, isOpen, onRefresh, previewOrder, stage, type OrderRow, type TradingState, usd } from "@/lib/trading-client";
 import { cn } from "@/lib/utils";
+import { AlpacaDesk } from "./AlpacaDesk";
 import { NewsLeads } from "./NewsLeads";
 import { HoldingDetail, HoldingsList, PortfolioHero } from "./PortfolioView";
 import { RobbyFigure } from "./RobbyFigure";
@@ -103,6 +104,8 @@ export function TradingPanel({ slot = "100k", aside = null }: { slot?: AlpacaSlo
           </aside>
         ) : null}
       </div>
+
+      <AlpacaDesk slot={slot} />
 
       <NewsLeads slot={slot} />
 

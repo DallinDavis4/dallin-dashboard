@@ -57,7 +57,7 @@ export function AlpacaDesk({ slot }: { slot: AlpacaSlot }) {
   const [desk, setDesk] = useState<DeskState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sleeveFilter, setSleeveFilter] = useState<WatchlistSleeve | "all">("all");
-  const [statusFilter, setStatusFilter] = useState<WatchlistStatus | "all">("watching");
+  const [statusFilter, setStatusFilter] = useState<WatchlistStatus | "all">("all");
   const [sortKey, setSortKey] = useState<SortKey>("ticker");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
@@ -134,7 +134,7 @@ function SleeveMix({ slot, desk }: { slot: AlpacaSlot; desk: DeskState | null })
       ) : !desk.sleeves_ready ? (
         <p className="text-sm text-ink-dim">Sleeve mix storage is not ready yet. Apply the watchlist migration, then reload.</p>
       ) : !mix ? (
-        <p className="text-sm text-ink-faint">Robby has not posted a sleeve mix for the {SLOT_LABEL[slot]} book yet.</p>
+        <p className="text-sm text-ink-dim">Robby has not posted a sleeve mix for the {SLOT_LABEL[slot]} book yet.</p>
       ) : (
         <>
           <div className="flex h-3 overflow-hidden rounded-full bg-white/5" role="img" aria-label="Actual sleeve weights">
@@ -147,33 +147,31 @@ function SleeveMix({ slot, desk }: { slot: AlpacaSlot; desk: DeskState | null })
               />
             ))}
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[28rem] text-left text-[12px]">
-              <thead className="text-ink-faint">
-                <tr>
-                  <th className="pb-1 font-medium">Sleeve</th>
-                  <th className="pb-1 font-medium">Actual</th>
-                  <th className="pb-1 font-medium">Target</th>
-                  <th className="pb-1 font-medium">Drift</th>
+          <table className="w-full text-left text-[12px]">
+            <thead className="text-ink-faint">
+              <tr>
+                <th className="pb-1 pr-2 font-medium">Sleeve</th>
+                <th className="pb-1 pr-2 font-medium">Actual</th>
+                <th className="pb-1 pr-2 font-medium">Target</th>
+                <th className="pb-1 font-medium">Drift</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mix.sleeves.map((row) => (
+                <tr key={row.sleeve} className="border-t border-edge/50">
+                  <td className="py-1.5 pr-2">
+                    <span className={cn("mr-2 inline-block size-2 rounded-full", SLEEVE_TONE[row.sleeve])} aria-hidden />
+                    {MIX_SLEEVE_LABEL[row.sleeve]}
+                  </td>
+                  <td className="py-1.5 pr-2 font-mono tabular-nums">{pct(row.actual)}</td>
+                  <td className="py-1.5 pr-2 font-mono tabular-nums text-ink-dim">{pct(row.target)}</td>
+                  <td className={cn("py-1.5 font-mono tabular-nums", Math.abs(row.actual - row.target) < 0.015 ? "text-ink-dim" : "text-amber")}>
+                    {drift(row.actual, row.target)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {mix.sleeves.map((row) => (
-                  <tr key={row.sleeve} className="border-t border-edge/50">
-                    <td className="py-1.5">
-                      <span className={cn("mr-2 inline-block size-2 rounded-full", SLEEVE_TONE[row.sleeve])} aria-hidden />
-                      {MIX_SLEEVE_LABEL[row.sleeve]}
-                    </td>
-                    <td className="py-1.5 font-mono tabular-nums">{pct(row.actual)}</td>
-                    <td className="py-1.5 font-mono tabular-nums text-ink-dim">{pct(row.target)}</td>
-                    <td className={cn("py-1.5 font-mono tabular-nums", Math.abs(row.actual - row.target) < 0.015 ? "text-ink-dim" : "text-amber")}>
-                      {drift(row.actual, row.target)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
           {mix.note ? <p className="text-sm text-ink-dim">{mix.note}</p> : null}
         </>
       )}
@@ -215,7 +213,7 @@ function Watchlist({
       ) : !desk.watchlist_ready ? (
         <p className="text-sm text-ink-dim">Watchlist storage is not ready yet. Apply the watchlist migration, then reload.</p>
       ) : !desk.watchlist ? (
-        <p className="text-sm text-ink-faint">Robby has not posted a research watchlist yet.</p>
+        <p className="text-sm text-ink-dim">Robby has not posted a research watchlist yet.</p>
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
@@ -236,47 +234,47 @@ function Watchlist({
             <p className="text-sm text-ink-faint">No names match these filters.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[64rem] text-left text-[12px]">
+              <table className="w-full min-w-[68rem] border-separate border-spacing-0 text-left text-[12px]">
                 <thead className="text-ink-faint">
                   <tr>
                     <SortHead label="Ticker" active={sortKey === "ticker"} dir={sortDir} onClick={() => onSort("ticker")} />
                     <SortHead label="Sleeve" active={sortKey === "sleeve_fit"} dir={sortDir} onClick={() => onSort("sleeve_fit")} />
                     <SortHead label="Status" active={sortKey === "status"} dir={sortDir} onClick={() => onSort("status")} />
                     <SortHead label="Source" active={sortKey === "source"} dir={sortDir} onClick={() => onSort("source")} />
-                    <th className="pb-1 font-medium">Thesis</th>
-                    <th className="pb-1 font-medium">Buy trigger</th>
-                    <th className="pb-1 font-medium">Kill</th>
-                    <th className="pb-1 font-medium">Catalyst</th>
+                    <th className="px-2 pb-1 font-medium whitespace-nowrap">Thesis</th>
+                    <th className="px-2 pb-1 font-medium whitespace-nowrap">Buy trigger</th>
+                    <th className="px-2 pb-1 font-medium whitespace-nowrap">Kill</th>
+                    <th className="px-2 pb-1 font-medium whitespace-nowrap">Catalyst</th>
                     <SortHead label="Added" active={sortKey === "added_at"} dir={sortDir} onClick={() => onSort("added_at")} />
                     <SortHead label="Reviewed" active={sortKey === "last_reviewed"} dir={sortDir} onClick={() => onSort("last_reviewed")} />
-                    <th className="pb-1 font-medium">Price</th>
+                    <th className="px-2 pb-1 font-medium whitespace-nowrap">Price</th>
                     <SortHead label="To trigger" active={sortKey === "distance_to_trigger"} dir={sortDir} onClick={() => onSort("distance_to_trigger")} />
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((entry) => (
-                    <tr key={entry.ticker} className="border-t border-edge/50 align-top">
-                      <td className="py-1.5 font-mono text-ink">{entry.ticker}</td>
-                      <td className="py-1.5">{WATCHLIST_SLEEVE_LABEL[entry.sleeve_fit]}</td>
-                      <td className="py-1.5 capitalize">{entry.status}</td>
-                      <td className="py-1.5 font-mono text-[11px] text-ink-dim">{entry.source}</td>
-                      <td className="max-w-[16rem] py-1.5 text-ink-dim">{entry.thesis}</td>
-                      <td className="max-w-[12rem] py-1.5 text-ink-dim">{entry.buy_trigger}</td>
-                      <td className="max-w-[12rem] py-1.5 text-ink-dim">{entry.kill_signal}</td>
-                      <td className="py-1.5 text-ink-dim">
+                    <tr key={entry.ticker} className="align-top">
+                      <td className="border-t border-edge/50 px-2 py-2 font-mono whitespace-nowrap text-ink">{entry.ticker}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 whitespace-nowrap">{WATCHLIST_SLEEVE_LABEL[entry.sleeve_fit]}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 capitalize whitespace-nowrap">{entry.status}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 font-mono text-[11px] whitespace-nowrap text-ink-dim">{entry.source}</td>
+                      <td className="max-w-[14rem] border-t border-edge/50 px-2 py-2 text-ink-dim">{entry.thesis}</td>
+                      <td className="max-w-[11rem] border-t border-edge/50 px-2 py-2 text-ink-dim">{entry.buy_trigger}</td>
+                      <td className="max-w-[11rem] border-t border-edge/50 px-2 py-2 text-ink-dim">{entry.kill_signal}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 text-ink-dim">
                         {entry.catalyst ? (
                           <>
                             {entry.catalyst}
-                            {entry.catalyst_date ? <span className="block font-mono text-[11px] text-ink-faint">{entry.catalyst_date}</span> : null}
+                            {entry.catalyst_date ? <span className="block whitespace-nowrap font-mono text-[11px] text-ink-faint">{entry.catalyst_date}</span> : null}
                           </>
                         ) : (
                           "—"
                         )}
                       </td>
-                      <td className="py-1.5 font-mono text-[11px]">{day(entry.added_at)}</td>
-                      <td className="py-1.5 font-mono text-[11px]">{day(entry.last_reviewed)}</td>
-                      <td className="py-1.5 font-mono tabular-nums">{price(entry.current_price)}</td>
-                      <td className="py-1.5 font-mono tabular-nums">{distance(entry.distance_to_trigger)}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 font-mono text-[11px] whitespace-nowrap">{day(entry.added_at)}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 font-mono text-[11px] whitespace-nowrap">{day(entry.last_reviewed)}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 font-mono tabular-nums whitespace-nowrap">{price(entry.current_price)}</td>
+                      <td className="border-t border-edge/50 px-2 py-2 font-mono tabular-nums whitespace-nowrap">{distance(entry.distance_to_trigger)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -320,7 +318,7 @@ function FilterSelect({
 
 function SortHead({ label, active, dir, onClick }: { label: string; active: boolean; dir: "asc" | "desc"; onClick: () => void }) {
   return (
-    <th className="pb-1 font-medium">
+    <th className="px-2 pb-1 font-medium whitespace-nowrap">
       <button type="button" className={cn("hover:text-ink", active && "text-cyan")} onClick={onClick}>
         {label}
         {active ? (dir === "asc" ? " ↑" : " ↓") : ""}
