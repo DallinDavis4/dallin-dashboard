@@ -1,7 +1,21 @@
 import "server-only";
 import { alpacaEnvNames } from "@/lib/alpaca-accounts";
-import { AlpacaError, currentAlpacaSlot, hasAlpaca } from "@/lib/alpaca";
+import { AlpacaError, currentAlpacaSlot, hasAlpaca, tradingBaseUrl } from "@/lib/alpaca";
 import { isDemoMode } from "@/lib/env";
+import {
+  calendarSearch,
+  corporateActionsSearch,
+  optionBarsSearch,
+  optionQuotesSearch,
+  stockBarsSearch,
+  stockLatestSearch,
+  type CalendarQuery,
+  type CorporateActionsQuery,
+  type OptionBarsQuery,
+  type OptionQuotesQuery,
+  type StockBarsQuery,
+  type StockLatestQuery,
+} from "@/lib/robby/alpaca-data-query";
 import {
   mostActivesTop,
   moversTop,
@@ -33,22 +47,30 @@ function dataBase(): string {
   return DATA_HOST;
 }
 
-async function getMarketJson(path: string): Promise<unknown> {
+async function alpacaGet(base: string, path: string, timeoutMs: number): Promise<unknown> {
   const slot = currentAlpacaSlot();
   const names = alpacaEnvNames(slot);
   if (!hasAlpaca(slot)) throw new AlpacaError("Alpaca is not connected", 503);
-  const res = await fetch(dataBase() + path, {
+  const res = await fetch(base + path, {
     method: "GET",
     headers: {
       "APCA-API-KEY-ID": process.env[names.keyId]!,
       "APCA-API-SECRET-KEY": process.env[names.secret]!,
     },
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const json = (await res.json().catch(() => ({}))) as { message?: string };
   if (!res.ok) throw new AlpacaError(json.message ?? `Alpaca error ${res.status}`, res.status);
   return json;
+}
+
+async function getMarketJson(path: string, timeoutMs = 10_000): Promise<unknown> {
+  return alpacaGet(dataBase(), path, timeoutMs);
+}
+
+async function getTradingJson(path: string): Promise<unknown> {
+  return alpacaGet(tradingBaseUrl(), path, 10_000);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -103,4 +125,45 @@ export async function getScreener(query: ScreenerQuery): Promise<Record<string, 
   if (query.type === "movers") return { movers: await getMovers(query) };
   const [mostActives, movers] = await Promise.all([getMostActives(query), getMovers(query)]);
   return { mostActives, movers };
+}
+
+/** Raw option-chain snapshots. One Alpaca page. Read only. */
+export async function getOptionChainRaw(query: OptionsQuery): Promise<unknown> {
+  return getMarketJson(`/v1beta1/options/snapshots/${encodeURIComponent(query.symbol)}?${optionsSearch(query)}`);
+}
+
+/** One page of historical stock bars. The client follows next_page_token. */
+export async function getStockBars(query: StockBarsQuery): Promise<unknown> {
+  return getMarketJson(`/v2/stocks/bars?${stockBarsSearch(query)}`, 20_000);
+}
+
+export async function getStockQuotes(query: StockLatestQuery): Promise<unknown> {
+  return getMarketJson(`/v2/stocks/quotes/latest?${stockLatestSearch(query)}`);
+}
+
+export async function getStockTrades(query: StockLatestQuery): Promise<unknown> {
+  return getMarketJson(`/v2/stocks/trades/latest?${stockLatestSearch(query)}`);
+}
+
+export async function getStockSnapshots(query: StockLatestQuery): Promise<unknown> {
+  return getMarketJson(`/v2/stocks/snapshots?${stockLatestSearch(query)}`);
+}
+
+/** One page of historical option bars. Read only. */
+export async function getOptionBars(query: OptionBarsQuery): Promise<unknown> {
+  return getMarketJson(`/v1beta1/options/bars?${optionBarsSearch(query)}`, 20_000);
+}
+
+export async function getOptionQuotes(query: OptionQuotesQuery): Promise<unknown> {
+  return getMarketJson(`/v1beta1/options/quotes/latest?${optionQuotesSearch(query)}`);
+}
+
+export async function getCorporateActions(query: CorporateActionsQuery): Promise<unknown> {
+  return getMarketJson(`/v1/corporate-actions?${corporateActionsSearch(query)}`);
+}
+
+/** US market calendar from the trading API. Read only. */
+export async function getMarketCalendar(query: CalendarQuery): Promise<unknown> {
+  const search = calendarSearch(query);
+  return getTradingJson(search ? `/v2/calendar?${search}` : "/v2/calendar");
 }
