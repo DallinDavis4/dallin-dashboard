@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComputerRoom as Room, CrewMember } from "./scene";
 
 /**
- * The 3D computer room, drawn with three.js once the page is in the browser. It pauses while scrolled away or in a
+ * The 3D computer room on the command deck, drawn with three.js once the page is in the browser. It pauses while scrolled away or in a
  * background tab, holds still for reduced motion, and shows `fallback` art if the browser can't draw 3D.
  */
 export function ComputerRoom({ crew, fallback }: { crew: CrewMember[]; fallback: string }) {
@@ -43,8 +43,18 @@ export function ComputerRoom({ crew, fallback }: { crew: CrewMember[]; fallback:
         });
         seen.observe(wrap);
         document.addEventListener("visibilitychange", sync);
+        // a little parallax as the pointer moves over the room
+        const move = (e: PointerEvent) => {
+          const r = wrap.getBoundingClientRect();
+          room.pointer(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+        };
+        const leave = () => room.pointer(0, 0);
+        wrap.addEventListener("pointermove", move);
+        wrap.addEventListener("pointerleave", leave);
         sync();
         cleanup = () => {
+          wrap.removeEventListener("pointermove", move);
+          wrap.removeEventListener("pointerleave", leave);
           resize.disconnect();
           seen.disconnect();
           document.removeEventListener("visibilitychange", sync);

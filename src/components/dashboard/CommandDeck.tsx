@@ -13,7 +13,7 @@ const MAX_CREW = 8;
 const MIN_CREW = 5;
 
 /**
- * Home-page banner: a 3D computer room where a robot for each live agent walks between desks and server racks and
+ * Home-page banner: the command deck in 3D, where a round robot for each live agent waddles between consoles and server racks and
  * gets to work, with the live crew listed on top. Visual only.
  */
 export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
@@ -38,7 +38,7 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
   return (
     <section
       className="glass hud relative h-64 overflow-hidden p-0 sm:h-80 xl:h-[22rem]"
-      aria-label="Computer room: robots working at desks and server racks"
+      aria-label="Command deck: the robot crew working at consoles and server racks"
     >
       <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_60%,rgba(60,242,255,0.07),transparent_70%)]" />
       <ComputerRoom crew={crew} fallback={SPACE.commandDeck} />
@@ -46,7 +46,7 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
 
       <div className="pointer-events-none relative flex h-full flex-col justify-between [&>*]:pointer-events-auto">
         <div className="flex items-center justify-between gap-3 px-5 py-3">
-          <span className="label !text-cyan">Computer room · crew at work</span>
+          <span className="label !text-cyan">Command deck · crew at work</span>
           <span className="font-mono text-[11px] text-ink-dim">
             {agents.length} {agents.length === 1 ? "agent" : "agents"}
           </span>
