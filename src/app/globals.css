@@ -240,58 +240,6 @@ body::before {
   }
 }
 
-/* Command deck crew: each walker paces between --from and --to, turning round at each end,
-   while its walk cycle (four frames side by side) steps its legs. */
-.deck-walker {
-  position: absolute;
-  left: var(--from);
-  aspect-ratio: 7 / 12;
-  animation: deck-patrol var(--pace, 24s) linear infinite;
-  animation-delay: var(--delay, 0s);
-  will-change: left, transform;
-}
-.deck-walker > .legs {
-  position: absolute;
-  inset: 0;
-  background-image: var(--sheet);
-  background-size: 400% 100%;
-  background-repeat: no-repeat;
-  animation: deck-stride 0.9s steps(4, jump-none) infinite;
-  animation-delay: var(--delay, 0s);
-}
-.deck-walker > .shadow {
-  position: absolute;
-  left: 15%;
-  right: 15%;
-  bottom: -2%;
-  height: 7%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.6), transparent);
-}
-.deck-drone {
-  position: absolute;
-  animation: deck-hover 3.2s ease-in-out infinite alternate, deck-fly 34s ease-in-out infinite alternate;
-}
-@keyframes deck-patrol {
-  0% { left: var(--from); transform: scaleX(1); }
-  47% { left: var(--to); transform: scaleX(1); }
-  50% { left: var(--to); transform: scaleX(-1); }
-  97% { left: var(--from); transform: scaleX(-1); }
-  100% { left: var(--from); transform: scaleX(1); }
-}
-@keyframes deck-stride {
-  from { background-position: 0% 0; }
-  to { background-position: 100% 0; }
-}
-@keyframes deck-hover {
-  from { translate: 0 0; }
-  to { translate: 0 -10px; }
-}
-@keyframes deck-fly {
-  from { left: 70%; top: 22%; }
-  to { left: 18%; top: 30%; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
