@@ -23,7 +23,7 @@ import {
   statusBadge,
 } from "@/lib/robby/idea-display";
 import { tradeTicket } from "@/lib/robby/trade-ticket";
-import { usd } from "@/lib/robby/format";
+import { snapshotFreshness, usd } from "@/lib/robby/format";
 import type { ChatLine, RobbyIdea, RobbyState } from "@/lib/robby/types";
 import { cn } from "@/lib/utils";
 import { AllocationRing } from "./AllocationRing";
@@ -363,11 +363,14 @@ function RobinhoodBook({
   state,
   ideas,
   notes,
+  now,
 }: {
   state: RobbyState | null;
   ideas: ReactNode;
   notes: ReactNode;
+  now: Date;
 }) {
+  const freshness = snapshotFreshness(state?.snapshot?.as_of, now);
   const accounts = (state?.snapshot?.accounts ?? []).filter((account) => !isAlpacaPaperAccount(account.account));
   const equity = accounts.reduce((n, account) => n + account.equity_usd, 0);
   const cash = accounts.reduce((n, account) => n + account.cash_usd, 0);
@@ -401,6 +404,13 @@ function RobinhoodBook({
           <div className="label">Investing · Robinhood</div>
           <span className="text-[11px] text-violet">Advice only</span>
         </div>
+        <p className={cn("mt-1 text-[11px]", freshness?.stale || !freshness ? "text-amber" : "text-ink-faint")} role="status">
+          {freshness
+            ? freshness.stale
+              ? `${freshness.label}. Not updated since then, so these figures may be out of date.`
+              : freshness.label
+            : "No Robinhood snapshot yet."}
+        </p>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <div className="rounded-2xl border border-white/8 bg-black/20 px-3 py-2">
             <div className="label !text-[9px]">Equity</div>
@@ -566,6 +576,7 @@ export function RobbyPanel({ lane, slot = "100k" }: { lane: "paper" | "advice"; 
       {lane === "advice" ? (
         <RobinhoodBook
           state={state}
+          now={now}
           notes={<RobbyNotes notes={tabNotes} weekly={tabWeekly} />}
           ideas={
             <div className="glass hud space-y-4 p-4">
