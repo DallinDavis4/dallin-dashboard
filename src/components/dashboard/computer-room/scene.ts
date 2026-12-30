@@ -65,14 +65,16 @@ interface Pill {
 
 export function createComputerRoom(
   canvas: HTMLCanvasElement,
-  opts: { reducedMotion: boolean; fontFamily?: string },
+  opts: { reducedMotion: boolean; fontFamily?: string; lite?: boolean },
 ): ComputerRoom {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  const lite = Boolean(opts.lite);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, alpha: true, powerPreference: "low-power" });
+  // a phone's screen is small and dense: 1.5x is sharp enough there and draws far fewer pixels than 3x
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 1.75));
   renderer.setClearColor(0x070b14, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !lite;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -1167,9 +1169,12 @@ export function createComputerRoom(
     }
   };
 
+  // lite mode draws about 30 frames a second instead of the screen's full rate
+  const minFrameMs = lite ? 1000 / 31 : 0;
   const frame = (now: number) => {
     if (!running) return;
     raf = requestAnimationFrame(frame);
+    if (now - last < minFrameMs) return;
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now;
     clock += dt;

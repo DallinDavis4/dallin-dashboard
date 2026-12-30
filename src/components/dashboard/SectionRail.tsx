@@ -4,6 +4,7 @@ import { Bot, LayoutGrid, LogOut, KeyRound } from "lucide-react";
 import type { AgentPublic, Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ago, statusColor } from "./format";
+import { sectorAlerts, sectorCount, sectorNames } from "./sectors";
 import { useNow } from "./useNow";
 
 export function SectionRail({
@@ -12,21 +13,25 @@ export function SectionRail({
   active,
   onSelect,
   canSignOut,
+  id,
 }: {
   cards: Card[];
   agents: AgentPublic[];
   active: string | null;
   onSelect: (s: string | null) => void;
   canSignOut: boolean;
+  /** Lets the phone sector tabs jump down to the crew list. */
+  id?: string;
 }) {
   const now = useNow();
-  const sections = [...new Set(cards.map((c) => c.section))].sort();
-  const counts = (s: string | null) => (s ? cards.filter((c) => c.section === s).length : cards.length);
-  const alerts = (s: string) => cards.filter((c) => c.section === s && (c.status === "alert" || c.status === "attention")).length;
+  const sections = sectorNames(cards);
+  const counts = (s: string | null) => sectorCount(cards, s);
+  const alerts = (s: string) => sectorAlerts(cards, s);
 
   return (
-    <nav className="glass hud flex flex-col gap-6 p-4" aria-label="Sections">
-      <div>
+    <nav id={id} className="glass hud flex scroll-mt-20 flex-col gap-6 p-4" aria-label="Sections">
+      {/* On a phone the sectors live in the strip at the top (SectorTabs), so this list shows from md up. */}
+      <div className="hidden md:block">
         <div className="label mb-3 flex items-center gap-2">
           <LayoutGrid className="size-3.5" aria-hidden /> Sectors
         </div>
@@ -82,7 +87,7 @@ export function SectionRail({
       </div>
 
       {canSignOut && (
-        <form action="/auth/signout" method="post" className="mt-auto flex items-center gap-5">
+        <form action="/auth/signout" method="post" className="mt-auto flex items-center gap-5 max-md:[&>*]:min-h-10">
           <a href="/settings" className="flex items-center gap-2 text-xs text-ink-faint transition-colors hover:text-ink">
             <KeyRound className="size-3.5" aria-hidden /> Tokens
           </a>

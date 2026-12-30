@@ -6,7 +6,8 @@ import type { ComputerRoom as Room, CrewMember } from "./scene";
 
 /**
  * The 3D computer room on the command deck, drawn with three.js once the page is in the browser. It pauses while scrolled away or in a
- * background tab, holds still for reduced motion, and shows `fallback` art if the browser can't draw 3D.
+ * background tab, holds still for reduced motion, runs lighter on phones and tablets, and shows `fallback` art if the browser can't
+ * draw 3D.
  */
 export function ComputerRoom({ crew, fallback }: { crew: CrewMember[]; fallback: string }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -24,10 +25,12 @@ export function ComputerRoom({ crew, fallback }: { crew: CrewMember[]; fallback:
         const canvas = canvasRef.current;
         if (!wrap || !canvas) return;
         const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        // phones and tablets get a lighter room: no shadows, fewer pixels, about 30 frames a second
+        const lite = window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
         await document.fonts?.ready;
         const { createComputerRoom } = await import("./scene");
         if (cancelled) return;
-        const room = createComputerRoom(canvas, { reducedMotion, fontFamily: displayFont() });
+        const room = createComputerRoom(canvas, { reducedMotion, lite, fontFamily: displayFont() });
         roomRef.current = room;
         const rect = wrap.getBoundingClientRect();
         room.resize(rect.width, rect.height);
@@ -49,8 +52,10 @@ export function ComputerRoom({ crew, fallback }: { crew: CrewMember[]; fallback:
           room.pointer(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
         };
         const leave = () => room.pointer(0, 0);
-        wrap.addEventListener("pointermove", move);
-        wrap.addEventListener("pointerleave", leave);
+        if (!lite) {
+          wrap.addEventListener("pointermove", move);
+          wrap.addEventListener("pointerleave", leave);
+        }
         sync();
         cleanup = () => {
           wrap.removeEventListener("pointermove", move);

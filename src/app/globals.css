@@ -255,3 +255,13 @@ body::before {
     animation: none !important;
   }
 }
+
+/* Side-scrolling strips (the phone sector tabs) scroll by touch without showing a bar. */
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

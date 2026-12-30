@@ -229,11 +229,26 @@ function Watchlist({
               onChange={(value) => onStatus(value as WatchlistStatus | "all")}
               options={[{ id: "all", label: "All statuses" }, ...WATCHLIST_STATUSES.map((id) => ({ id, label: id }))]}
             />
+            {/* the table's column headers sort on a wide screen; a phone gets this menu instead */}
+            <div className="md:hidden">
+              <FilterSelect
+                label="Sort"
+                value={sortKey}
+                onChange={(value) => onSort(value as SortKey)}
+                options={SORT_OPTIONS}
+              />
+            </div>
           </div>
           {rows.length === 0 ? (
             <p className="text-sm text-ink-faint">No names match these filters.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+            <ul className="space-y-2 md:hidden" aria-label="Watchlist names">
+              {rows.map((entry) => (
+                <WatchRow key={entry.ticker} entry={entry} />
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[68rem] border-separate border-spacing-0 text-left text-[12px]">
                 <thead className="text-ink-faint">
                   <tr>
@@ -280,10 +295,61 @@ function Watchlist({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </>
       )}
     </section>
+  );
+}
+
+const SORT_OPTIONS: { id: SortKey; label: string }[] = [
+  { id: "ticker", label: "Ticker" },
+  { id: "distance_to_trigger", label: "To trigger" },
+  { id: "status", label: "Status" },
+  { id: "sleeve_fit", label: "Sleeve" },
+  { id: "last_reviewed", label: "Reviewed" },
+  { id: "added_at", label: "Added" },
+  { id: "source", label: "Source" },
+];
+
+/** One watchlist name as a stacked row, for a phone. Tap to see the buy trigger, kill signal and dates. */
+function WatchRow({ entry }: { entry: WatchlistEntry }) {
+  return (
+    <li className="rounded-xl border border-white/10 bg-black/20">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none flex-col gap-1 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+          <span className="flex items-baseline gap-2">
+            <span className="font-mono text-sm text-ink">{entry.ticker}</span>
+            <span className="label !text-[9px]">{WATCHLIST_SLEEVE_LABEL[entry.sleeve_fit]}</span>
+            <span className="label !text-[9px] capitalize">· {entry.status}</span>
+            <span className="ml-auto font-mono text-[12px] tabular-nums text-ink">{price(entry.current_price)}</span>
+          </span>
+          <span className="flex items-start gap-2">
+            <span className="line-clamp-2 flex-1 text-[12px] leading-snug text-ink-dim group-open:line-clamp-none">{entry.thesis}</span>
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-faint" title="Distance to buy trigger">
+              {distance(entry.distance_to_trigger)}
+            </span>
+          </span>
+        </summary>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border-t border-edge/50 px-3 py-2.5 text-[12px]">
+          <dt className="label !text-[9px]">Buy trigger</dt>
+          <dd className="text-ink-dim">{entry.buy_trigger}</dd>
+          <dt className="label !text-[9px]">Kill</dt>
+          <dd className="text-ink-dim">{entry.kill_signal}</dd>
+          <dt className="label !text-[9px]">Catalyst</dt>
+          <dd className="text-ink-dim">
+            {entry.catalyst ? `${entry.catalyst}${entry.catalyst_date ? ` · ${entry.catalyst_date}` : ""}` : "—"}
+          </dd>
+          <dt className="label !text-[9px]">Source</dt>
+          <dd className="font-mono text-[11px] text-ink-dim">{entry.source}</dd>
+          <dt className="label !text-[9px]">Added</dt>
+          <dd className="font-mono text-[11px] text-ink-dim">
+            {day(entry.added_at)} · reviewed {day(entry.last_reviewed)}
+          </dd>
+        </dl>
+      </details>
+    </li>
   );
 }
 

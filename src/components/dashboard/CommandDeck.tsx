@@ -11,6 +11,8 @@ import { SPACE } from "./space";
 /** How many robots the room shows at most, and at least (helper bots fill the gaps). */
 const MAX_CREW = 8;
 const MIN_CREW = 5;
+/** Crew chips shown over the room on a phone (the rest are in the crew list). */
+const PHONE_CHIPS = 3;
 
 /**
  * Home-page banner: the command deck in 3D, where a white android for each live agent walks between consoles and server racks and
@@ -53,10 +55,14 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
         </div>
         {agents.length > 0 && (
           <ul className="flex flex-wrap items-center gap-1.5 px-3 py-2.5 sm:gap-2 sm:px-5 sm:py-4">
-            {agents.slice(0, 6).map((a) => (
+            {agents.slice(0, 6).map((a, i) => (
               <li
                 key={a.name}
-                className="flex items-center gap-1.5 rounded-md border border-white/15 bg-[rgba(2,3,10,0.75)] px-2 py-1 backdrop-blur-sm sm:gap-2 sm:px-3 sm:py-1.5"
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md border border-white/15 bg-[rgba(2,3,10,0.75)] px-2 py-1 backdrop-blur-sm sm:gap-2 sm:px-3 sm:py-1.5",
+                  // a phone shows the first three so the chips don't cover the room
+                  i >= PHONE_CHIPS && "max-sm:hidden",
+                )}
               >
                 <span
                   aria-hidden
@@ -67,6 +73,11 @@ export function CommandDeck({ agents }: { agents: AgentPublic[] }) {
                 <span className="font-mono text-[10px] text-ink-faint">· {a.status}</span>
               </li>
             ))}
+            {agents.length > PHONE_CHIPS && (
+              <li className="rounded-md border border-white/15 bg-[rgba(2,3,10,0.75)] px-2 py-1 font-mono text-[11px] text-ink-dim backdrop-blur-sm sm:hidden">
+                +{agents.length - PHONE_CHIPS} more
+              </li>
+            )}
           </ul>
         )}
       </div>

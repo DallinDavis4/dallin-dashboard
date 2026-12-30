@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- remote 3D art, shown as is */
 import type { Card } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { ago, usd } from "./format";
 import { SPACE } from "./space";
 import { useNow } from "./useNow";
@@ -35,7 +36,7 @@ function Telemetry({ balance, pnl, positions }: { balance?: Card; pnl?: Card; po
   const pnlColor = p === null ? "var(--color-ink)" : p < 0 ? "var(--color-amber)" : "var(--color-green)";
 
   return (
-    <section className="glass hud flex flex-col gap-5 px-5 py-5 lg:px-6" aria-label="Trading telemetry">
+    <section className="glass hud flex flex-col gap-4 px-4 py-4 sm:gap-5 sm:px-5 sm:py-5 lg:px-6" aria-label="Trading telemetry">
       <div className="flex items-center justify-between gap-3">
         <span className="label">Telemetry · Trading</span>
         <span className="font-mono text-[11px] text-ink-faint" suppressHydrationWarning>
@@ -43,8 +44,15 @@ function Telemetry({ balance, pnl, positions }: { balance?: Card; pnl?: Card; po
         </span>
       </div>
       <div className="flex items-start gap-4">
-        <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-3">
-          <Readout label="Account balance" value={bal === null ? "–" : usd(bal)} note={balance?.body} edge="var(--color-cyan)" />
+        {/* phone: balance across the top, P&L and positions side by side under it */}
+        <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-3">
+          <Readout
+            label="Account balance"
+            value={bal === null ? "–" : usd(bal)}
+            note={balance?.body}
+            edge="var(--color-cyan)"
+            className="col-span-2 sm:col-span-1"
+          />
           <Readout
             label="P&L today"
             value={p === null ? "–" : `${p > 0 ? "+" : ""}${usd(p)}`}
@@ -60,12 +68,29 @@ function Telemetry({ balance, pnl, positions }: { balance?: Card; pnl?: Card; po
   );
 }
 
-function Readout({ label, value, note, edge, color }: { label: string; value: string; note?: string | null; edge: string; color?: string }) {
+function Readout({
+  label,
+  value,
+  note,
+  edge,
+  color,
+  className,
+}: {
+  label: string;
+  value: string;
+  note?: string | null;
+  edge: string;
+  color?: string;
+  className?: string;
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-2 border-l pl-4" style={{ borderColor: `color-mix(in srgb, ${edge} 40%, transparent)` }}>
+    <div
+      className={cn("flex min-w-0 flex-col gap-1.5 border-l pl-3 sm:gap-2 sm:pl-4", className)}
+      style={{ borderColor: `color-mix(in srgb, ${edge} 40%, transparent)` }}
+    >
       <span className="label !text-[9px]">{label}</span>
       <span
-        className="truncate font-mono text-3xl font-medium tabular-nums text-ink [text-shadow:0_0_24px_rgba(60,242,255,0.25)] xl:text-[34px]"
+        className="truncate font-mono text-2xl font-medium tabular-nums sm:text-3xl text-ink [text-shadow:0_0_24px_rgba(60,242,255,0.25)] xl:text-[34px]"
         style={color ? { color } : undefined}
       >
         {value}

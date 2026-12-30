@@ -8,6 +8,7 @@ import { CardTile } from "./CardTile";
 import { CommandDeck } from "./CommandDeck";
 import { HeroDeck, TELEMETRY_ONLY } from "./HeroDeck";
 import { SectionRail } from "./SectionRail";
+import { SectorTabs } from "./SectorTabs";
 import { Starfield } from "./Starfield";
 import { StatusBar } from "./StatusBar";
 import { SPACE } from "./space";
@@ -29,6 +30,9 @@ const RobbyPanel = dynamic(() => import("@/components/trading/RobbyPanel").then(
 
 /** Crew members kept in the database but not shown on the dashboard (lowercase names). */
 const HIDDEN_AGENTS = new Set(["claude test", "claude-test"]);
+
+/** Where the phone sector tabs' crew button jumps to. */
+const CREW_ID = "crew-and-account";
 
 const STATUS_ORDER: Record<string, number> = { alert: 0, attention: 1, active: 2, ok: 3, idle: 4, done: 5 };
 
@@ -75,6 +79,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
       <Starfield />
       <div className="relative z-10 mx-auto flex min-h-dvh max-w-[1680px] xl:h-dvh flex-col gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:gap-4 sm:p-4 lg:p-5 xl:pb-5">
         <StatusBar agents={agents} link={link} lastSync={lastSync} mode={mode} />
+        <SectorTabs cards={state.cards} active={section} onSelect={setSection} crewTarget={CREW_ID} />
         <div className="grid flex-1 grid-cols-1 xl:min-h-0 gap-4 md:grid-cols-[200px_1fr] xl:grid-cols-[210px_1fr]">
           <div className="order-2 flex flex-col md:order-none [&>nav]:flex-1">
             <SectionRail
@@ -83,6 +88,7 @@ export function Dashboard({ initial, mode }: { initial: Snapshot; mode: "demo" |
               active={section}
               onSelect={setSection}
               canSignOut={mode === "supabase"}
+              id={CREW_ID}
             />
           </div>
           <main className="scrollbar-thin order-1 space-y-4 md:order-none xl:min-h-0 xl:overflow-y-auto xl:pr-1" aria-label="Cards">
