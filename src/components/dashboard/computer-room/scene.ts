@@ -1,9 +1,9 @@
 /**
  * The homepage computer room: the ship's command deck in 3D. A curved bank of consoles under a big window onto
- * space, floating holo screens and a spinning holo globe, server racks on the side walls, and a crew of chunky,
- * round robots in bold colours (one per live agent) with face screens that blink, squint and smile. They waddle
- * between stations, type, point at screens, wave, hop and nap on charging pads, while a little eyeball drone flies
- * round scanning them. Plain three.js, no React, so it can be loaded on demand.
+ * space, floating cyan HUD panels and a spinning holo globe, server racks on the side walls, and a crew of white
+ * humanoid androids (one per live agent) with dark visors and lilac accents. They walk between stations, type,
+ * point at screens, wave, hop and nap on charging pads, while a small round drone flies round scanning them.
+ * Plain three.js, no React, so it can be loaded on demand.
  */
 import * as THREE from "three";
 
@@ -26,20 +26,21 @@ export interface ComputerRoom {
 
 const C = {
   cyan: 0x3cf2ff,
+  teal: 0x5eead4,
   violet: 0x8b5cf6,
+  lilac: 0xc4b5fd,
   green: 0x2bff88,
-  amber: 0xffb547,
 } as const;
-/** Body colours, in the order robots join. */
-const ROBOT_COLORS = [0xff4d5e, 0x3d7bff, 0x2bd96b, 0xffd23f, 0x9b5cff, 0xff8a3d, 0xff5fd2, 0x3cf2ff];
+/** Soft accent used on name tags; the androids themselves stay white and silver. */
+const TAG_COLORS = [0x3cf2ff, 0xc4b5fd, 0x5eead4, 0x8b5cf6];
 const HOLO_TITLES = ["TRADING", "SIGNALS", "PROJECTS", "BUILD"];
 
 /** The console bank is an arc round a point in front of the camera. */
 const ARC_Z = 20;
 const ARC_R = 23.5;
 const ARC_STEP = 0.135;
-const ROBOT_SCALE = 1.05;
-const WALK_SPEED = 1.3;
+const ROBOT_SCALE = 1.48;
+const WALK_SPEED = 1.15;
 
 type Kind = "console" | "holo" | "rack" | "dock";
 type Gesture = "wave" | "hop" | "look" | "spin" | null;
@@ -68,13 +69,14 @@ export function createComputerRoom(
 ): ComputerRoom {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-  renderer.setClearColor(0x000000, 0);
+  renderer.setClearColor(0x070b14, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070b14);
   const camera = new THREE.PerspectiveCamera(28, 4, 0.1, 200);
   const lookAt = new THREE.Vector3(0, 0.9, -0.4);
   const camBase = new THREE.Vector3(0, 6.8, 13.6);
@@ -107,8 +109,8 @@ export function createComputerRoom(
   const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
   /* ---------- light ---------- */
-  scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x0a0f22, 1.0));
-  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  scene.add(new THREE.HemisphereLight(0xb7c8e8, 0x0a101c, 0.95));
+  const key = new THREE.DirectionalLight(0xe8f1ff, 1.45);
   key.position.set(5, 12, 9);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -120,15 +122,15 @@ export function createComputerRoom(
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.02;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(C.violet, 1.6);
+  const rim = new THREE.DirectionalLight(C.violet, 0.85);
   rim.position.set(0, 5, -12);
   scene.add(rim);
 
   /* ---------- shared stuff ---------- */
   const box = track(new THREE.BoxGeometry(1, 1, 1));
   const sphere = track(new THREE.SphereGeometry(1, 28, 18));
-  const hull = track(new THREE.MeshStandardMaterial({ color: 0x1a2340, roughness: 0.45, metalness: 0.7 }));
-  const hullDark = track(new THREE.MeshStandardMaterial({ color: 0x0c1226, roughness: 0.5, metalness: 0.6 }));
+  const hull = track(new THREE.MeshStandardMaterial({ color: 0x1a2333, roughness: 0.42, metalness: 0.78 }));
+  const hullDark = track(new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.48, metalness: 0.7 }));
   const glowMats = new Map<number, THREE.MeshBasicMaterial>();
   const glow = (color: number) => {
     let m = glowMats.get(color);
@@ -220,63 +222,75 @@ export function createComputerRoom(
   }
   // a ringed planet and a glowing blue world, both turning slowly
   const ringed = new THREE.Group();
-  ringed.position.set(-22, -6, -55);
+  ringed.position.set(-12.5, -6.2, -38);
   scene.add(ringed);
   const planetTex = (() => {
     const [c, g] = makeCanvas(256, 128);
     for (let y = 0; y < 128; y++) {
-      const t = Math.sin(y * 0.19) * 0.5 + Math.sin(y * 0.05) * 0.5;
-      g.fillStyle = `rgb(${90 + t * 30},${78 + t * 20},${150 + t * 40})`;
+      const t = Math.sin(y * 0.22) * 0.5 + Math.sin(y * 0.07) * 0.5;
+      g.fillStyle = `rgb(${168 + t * 28},${164 + t * 18},${176 + t * 22})`;
       g.fillRect(0, y, 256, 1);
     }
     return canvasTex(c);
   })();
   const ringedBody = new THREE.Mesh(
-    track(new THREE.SphereGeometry(4.2, 40, 24)),
-    track(new THREE.MeshStandardMaterial({ map: planetTex, roughness: 0.9 })),
+    track(new THREE.SphereGeometry(2.5, 40, 24)),
+    track(new THREE.MeshStandardMaterial({ map: planetTex, roughness: 0.7, metalness: 0.08, emissive: 0x6a6680, emissiveIntensity: 0.18 })),
   );
   ringed.add(ringedBody);
   const ring = new THREE.Mesh(
-    track(new THREE.RingGeometry(5.6, 8.6, 72)),
+    track(new THREE.RingGeometry(3.3, 4.8, 72)),
     track(
-      new THREE.MeshBasicMaterial({ color: 0xb9acf0, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0xd5d0e8, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
     ),
   );
-  ring.rotation.set(-1.25, 0.25, 0);
+  ring.rotation.set(-1.15, 0.2, 0.15);
   ringed.add(ring);
 
   const worldTex = (() => {
     const [c, g] = makeCanvas(512, 256);
-    g.fillStyle = "#06244a";
+    g.fillStyle = "#0a3a78";
     g.fillRect(0, 0, 512, 256);
-    for (let i = 0; i < 60; i++) {
-      g.fillStyle = `rgba(${40 + Math.random() * 40},${200 + Math.random() * 55},${210 + Math.random() * 45},${0.35 + Math.random() * 0.4})`;
+    for (let i = 0; i < 18; i++) {
+      g.fillStyle = `rgba(${30 + Math.random() * 40},${110 + Math.random() * 50},${70 + Math.random() * 40},${0.55 + Math.random() * 0.3})`;
       g.beginPath();
-      g.ellipse(Math.random() * 512, 40 + Math.random() * 176, 10 + Math.random() * 40, 6 + Math.random() * 22, Math.random() * 3, 0, Math.PI * 2);
+      g.ellipse(40 + Math.random() * 430, 40 + Math.random() * 176, 18 + Math.random() * 46, 10 + Math.random() * 24, Math.random() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 22; i++) {
+      g.fillStyle = `rgba(230,240,255,${0.18 + Math.random() * 0.25})`;
+      g.beginPath();
+      g.ellipse(Math.random() * 512, 30 + Math.random() * 196, 16 + Math.random() * 40, 6 + Math.random() * 12, Math.random(), 0, Math.PI * 2);
       g.fill();
     }
     return canvasTex(c);
   })();
   const world = new THREE.Mesh(
-    track(new THREE.SphereGeometry(5.5, 48, 32)),
+    track(new THREE.SphereGeometry(3.0, 48, 32)),
     track(
-      new THREE.MeshStandardMaterial({ map: worldTex, emissiveMap: worldTex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.8 }),
+      new THREE.MeshStandardMaterial({
+        map: worldTex,
+        emissiveMap: worldTex,
+        emissive: 0x9ad4ff,
+        emissiveIntensity: 0.7,
+        roughness: 0.55,
+      }),
     ),
   );
-  world.position.set(20, -9, -50);
+  world.position.set(12.2, -6.0, -36);
   scene.add(world);
-  const atmo = glowSprite(radial("rgba(60,242,255,0.55)"), 17, 0.8);
+  const atmo = glowSprite(radial("rgba(90,190,255,0.7)"), 11, 0.95);
   atmo.position.copy(world.position).add(new THREE.Vector3(0, 0, -1));
   scene.add(atmo);
 
   /* ---------- the deck: floor, back wall with the window, side walls ---------- */
   const floorTex = (() => {
     const [c, g] = makeCanvas(128, 128);
-    g.fillStyle = "#0a1024";
+    g.fillStyle = "#0a101c";
     g.fillRect(0, 0, 128, 128);
-    g.fillStyle = "#0e1532";
+    g.fillStyle = "#10182a";
     g.fillRect(4, 4, 120, 120);
-    g.strokeStyle = "rgba(60,242,255,0.35)";
+    g.strokeStyle = "rgba(70,210,230,0.28)";
     g.lineWidth = 2;
     g.strokeRect(1, 1, 126, 126);
     const t = canvasTex(c);
@@ -293,8 +307,8 @@ export function createComputerRoom(
         emissiveMap: floorTex,
         emissive: 0xffffff,
         emissiveIntensity: 0.35,
-        roughness: 0.32,
-        metalness: 0.65,
+        roughness: 0.46,
+        metalness: 0.52,
       }),
     ),
   );
@@ -339,7 +353,7 @@ export function createComputerRoom(
     const [c, g] = makeCanvas(256, 64);
     g.fillStyle = "#071226";
     g.fillRect(0, 0, 256, 64);
-    const pal = ["#3cf2ff", "#3cf2ff", "#8b5cf6", "#2bff88", "#ffb547"];
+    const pal = ["#3cf2ff", "#5eead4", "#8b5cf6", "#c4b5fd", "#7dd3fc"];
     for (let i = 0; i < 70; i++) {
       g.fillStyle = pal[Math.floor(Math.random() * pal.length)];
       g.globalAlpha = 0.35 + Math.random() * 0.6;
@@ -379,76 +393,107 @@ export function createComputerRoom(
     });
 
     if (i !== 0 && i % 2 !== 0) {
-      // a floating holo screen above every other console
-      const [c, g] = makeCanvas(256, 144);
+      // a large translucent cyan HUD panel above every other console
+      const [c, g] = makeCanvas(512, 288);
       const tex = canvasTex(c);
       const mesh = new THREE.Mesh(
-        track(new THREE.PlaneGeometry(2.4, 1.35)),
+        track(new THREE.PlaneGeometry(3.8, 2.1)),
         track(
           new THREE.MeshBasicMaterial({
             map: tex,
             transparent: true,
-            blending: THREE.AdditiveBlending,
+            opacity: 0.92,
             depthWrite: false,
             side: THREE.DoubleSide,
             toneMapped: false,
           }),
         ),
       );
-      mesh.position.set(0, 2.35, -0.15);
-      mesh.rotation.x = -0.12;
+      mesh.position.set(0, 2.55, -0.2);
+      mesh.rotation.x = -0.08;
       seg.add(mesh);
       holos.push({ tex, g, title: HOLO_TITLES[holoAt++ % HOLO_TITLES.length], seed: Math.random() * 10, mesh });
-      const light = new THREE.PointLight(C.cyan, 4, 6, 1.8);
-      light.position.set(0, 2.2, 0.6);
+      const light = new THREE.PointLight(C.cyan, 3.2, 6, 1.8);
+      light.position.set(0, 2.3, 0.6);
       seg.add(light);
     }
   }
   const drawHolo = (h: (typeof holos)[number], t: number) => {
     const { g, title, seed } = h;
-    g.clearRect(0, 0, 256, 144);
-    g.fillStyle = "rgba(60,242,255,0.10)";
-    g.fillRect(0, 0, 256, 144);
-    g.strokeStyle = "rgba(60,242,255,0.85)";
+    g.clearRect(0, 0, 512, 288);
+    const glass = g.createLinearGradient(0, 0, 0, 288);
+    glass.addColorStop(0, "rgba(90, 220, 255, 0.22)");
+    glass.addColorStop(1, "rgba(20, 70, 110, 0.18)");
+    g.fillStyle = glass;
+    g.fillRect(0, 0, 512, 288);
+    g.strokeStyle = "rgba(140, 240, 255, 0.85)";
+    g.lineWidth = 3;
+    g.strokeRect(8, 8, 496, 272);
+    g.fillStyle = "#9af6ff";
+    g.font = font(22, 700);
+    g.fillText(title, 24, 40);
+    g.fillStyle = "rgba(219,231,255,0.7)";
+    g.font = font(14, 500);
+    g.fillText(`LIVE · ${(Math.sin(t * 0.7 + seed) * 50 + 50).toFixed(0)}%`, 390, 40);
+
+    // radar / gauge
+    const gx = 92;
+    const gy = 150;
+    g.strokeStyle = "rgba(94, 234, 212, 0.85)";
     g.lineWidth = 2;
-    for (const [x, y, dx, dy] of [
-      [2, 2, 1, 1],
-      [254, 2, -1, 1],
-      [2, 142, 1, -1],
-      [254, 142, -1, -1],
-    ]) {
+    for (const r of [28, 46, 64]) {
       g.beginPath();
-      g.moveTo(x + dx * 18, y);
-      g.lineTo(x, y);
-      g.lineTo(x, y + dy * 18);
+      g.arc(gx, gy, r, 0, Math.PI * 2);
       g.stroke();
     }
-    g.fillStyle = "#3cf2ff";
-    g.font = font(15);
-    g.fillText(title, 12, 24);
-    g.fillStyle = "rgba(219,231,255,0.7)";
-    g.font = font(10, 500);
-    g.fillText(`LIVE · ${(Math.sin(t * 0.7 + seed) * 50 + 50).toFixed(0)}%`, 180, 24);
-    g.strokeStyle = "#3cf2ff";
-    g.lineWidth = 2;
     g.beginPath();
-    for (let i = 0; i <= 40; i++) {
-      const x = 12 + i * 5.6;
-      const y = 92 - Math.sin(i * 0.35 + t * 1.6 + seed) * 16 - Math.sin(i * 0.11 + seed) * 12;
+    g.moveTo(gx, gy);
+    g.lineTo(gx + Math.cos(t * 1.4 + seed) * 64, gy + Math.sin(t * 1.4 + seed) * 64);
+    g.stroke();
+    g.fillStyle = "rgba(60,242,255,0.9)";
+    g.beginPath();
+    g.arc(gx + Math.cos(seed) * 30, gy + Math.sin(seed * 1.7) * 22, 4, 0, Math.PI * 2);
+    g.fill();
+
+    // wire globe
+    const px = 250;
+    const py = 150;
+    g.strokeStyle = "rgba(125, 211, 252, 0.9)";
+    g.beginPath();
+    g.arc(px, py, 52, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.ellipse(px, py, 52, 18, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.ellipse(px, py, 22, 52, 0.4, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = "rgba(196,181,253,0.8)";
+    g.beginPath();
+    g.ellipse(px, py, 70, 16, -0.4, 0, Math.PI * 2);
+    g.stroke();
+
+    // line + area chart
+    g.beginPath();
+    for (let i = 0; i <= 36; i++) {
+      const x = 330 + i * 4.4;
+      const y = 168 - Math.sin(i * 0.32 + t * 1.5 + seed) * 22 - Math.sin(i * 0.11 + seed) * 14;
       if (i) g.lineTo(x, y);
       else g.moveTo(x, y);
     }
+    g.strokeStyle = "#7af0ff";
+    g.lineWidth = 2.5;
     g.stroke();
-    g.fillStyle = "rgba(139,92,246,0.85)";
-    for (let i = 0; i < 14; i++) {
-      const hgt = 6 + (Math.sin(i * 1.7 + t * 2.2 + seed) * 0.5 + 0.5) * 22;
-      g.fillRect(14 + i * 16, 136 - hgt, 9, hgt);
+    g.lineTo(330 + 36 * 4.4, 250);
+    g.lineTo(330, 250);
+    g.closePath();
+    g.fillStyle = "rgba(60,242,255,0.16)";
+    g.fill();
+    g.fillStyle = "rgba(139,92,246,0.7)";
+    for (let i = 0; i < 10; i++) {
+      const hgt = 10 + (Math.sin(i * 1.5 + t * 2 + seed) * 0.5 + 0.5) * 28;
+      g.fillRect(334 + i * 16, 262 - hgt, 10, hgt);
     }
-    g.strokeStyle = "rgba(43,255,136,0.9)";
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(226, 66, 16, t * 2 + seed, t * 2 + seed + 4.2);
-    g.stroke();
     h.tex.needsUpdate = true;
   };
 
@@ -580,15 +625,20 @@ export function createComputerRoom(
     return s;
   };
 
-  /* ---------- the crew: round, chunky robots with a face screen ---------- */
-  const white = track(new THREE.MeshStandardMaterial({ color: 0xf1f4fb, roughness: 0.3, metalness: 0.1 }));
-  const joint = track(new THREE.MeshStandardMaterial({ color: 0x2c3654, roughness: 0.45, metalness: 0.5 }));
-  const faceGeo = track(new THREE.SphereGeometry(1.012, 32, 20, Math.PI / 2 - 0.85, 1.7, 0.62, 1.0));
-  const bandGeo = track(new THREE.TorusGeometry(1, 0.06, 10, 40));
-  const armGeo = track(new THREE.CapsuleGeometry(0.075, 0.17, 4, 12));
-  const legGeo = track(new THREE.CylinderGeometry(0.06, 0.07, 0.16, 12));
-  const stalkGeo = track(new THREE.CylinderGeometry(0.014, 0.018, 0.26, 8));
-  const bladeGeo = track(new THREE.BoxGeometry(0.42, 0.012, 0.06));
+  /* ---------- the crew: white humanoid androids with dark visors ---------- */
+  const white = track(new THREE.MeshStandardMaterial({ color: 0xe8edf5, roughness: 0.28, metalness: 0.35 }));
+  const silver = track(new THREE.MeshStandardMaterial({ color: 0xc5cedb, roughness: 0.32, metalness: 0.55 }));
+  const joint = track(new THREE.MeshStandardMaterial({ color: 0x2a3348, roughness: 0.4, metalness: 0.65 }));
+  const lilac = track(new THREE.MeshStandardMaterial({ color: 0x9b8ad4, roughness: 0.35, metalness: 0.4 }));
+  const visorShell = track(new THREE.MeshStandardMaterial({ color: 0x0a0e18, roughness: 0.12, metalness: 0.85 }));
+  const faceGeo = track(new THREE.SphereGeometry(1.01, 28, 18, Math.PI / 2 - 0.95, 1.9, 0.55, 0.95));
+  const limbGeo = track(new THREE.CapsuleGeometry(0.085, 0.3, 4, 10));
+  const thighGeo = track(new THREE.CapsuleGeometry(0.09, 0.28, 4, 10));
+  const shinGeo = track(new THREE.CapsuleGeometry(0.078, 0.26, 4, 10));
+  const torsoGeo = track(new THREE.CapsuleGeometry(0.24, 0.3, 6, 12));
+  const headGeo = track(new THREE.SphereGeometry(0.23, 24, 16));
+  const bootGeo = track(new THREE.BoxGeometry(0.12, 0.07, 0.22));
+  const padGeo = track(new THREE.SphereGeometry(0.09, 12, 10));
 
   interface Robot {
     root: THREE.Group;
@@ -629,156 +679,116 @@ export function createComputerRoom(
     return m;
   };
 
-  /** Draws the robot's face screen: glowing eyes that blink, squint, smile, look up or sleep. */
+  /** Draws the android visor: a dark glass band with a faint cyan scan that dims when sleeping. */
   const drawFace = (r: Robot, face: Face, lookX: number) => {
     const key = `${face}:${lookX.toFixed(1)}`;
     if (r.face.drawn === key) return;
     r.face.drawn = key;
     const g = r.face.g;
-    g.fillStyle = "#04060f";
+    g.fillStyle = "#070b14";
     g.fillRect(0, 0, 256, 128);
-    // a soft sheen across the top of the screen
     const sheen = g.createLinearGradient(0, 0, 0, 128);
-    sheen.addColorStop(0, "rgba(120,160,255,0.22)");
-    sheen.addColorStop(0.35, "rgba(120,160,255,0)");
+    sheen.addColorStop(0, "rgba(180,200,255,0.18)");
+    sheen.addColorStop(0.45, "rgba(180,200,255,0)");
     g.fillStyle = sheen;
     g.fillRect(0, 0, 256, 128);
-    g.fillStyle = "#7ff6ff";
-    g.strokeStyle = "#7ff6ff";
+    const glow = face === "sleep" ? 0.18 : face === "blink" ? 0.25 : 0.85;
+    g.fillStyle = `rgba(90, 230, 255, ${glow})`;
     g.shadowColor = "#3cf2ff";
-    g.shadowBlur = 14;
-    g.lineWidth = 9;
-    g.lineCap = "round";
-    const cx = 128 + lookX * 18;
-    for (const s of [-1, 1]) {
-      const x = cx + s * 38;
+    g.shadowBlur = face === "sleep" ? 4 : 12;
+    const cx = 128 + lookX * 16;
+    const y = face === "up" ? 46 : 58;
+    if (face === "blink" || face === "sleep") {
+      g.fillRect(cx - 54, 64, 108, 4);
+    } else {
       g.beginPath();
-      if (face === "blink" || face === "sleep") {
-        g.moveTo(x - 14, face === "sleep" ? 74 : 66);
-        g.lineTo(x + 14, face === "sleep" ? 74 : 66);
-        g.stroke();
-      } else if (face === "happy") {
-        g.moveTo(x - 15, 72);
-        g.quadraticCurveTo(x, 44, x + 15, 72);
-        g.stroke();
-      } else if (face === "focus") {
-        g.roundRect(x - 12, 62, 24, 16, 6);
-        g.fill();
-      } else {
-        const y = face === "up" ? 40 : 48;
-        g.roundRect(x - 12, y, 24, 36, 11);
-        g.fill();
-      }
-    }
-    if (face === "happy") {
-      g.beginPath();
-      g.moveTo(cx - 16, 92);
-      g.quadraticCurveTo(cx, 106, cx + 16, 92);
-      g.stroke();
-    }
-    if (face === "sleep") {
-      g.shadowBlur = 6;
-      g.font = font(22, 700);
-      g.fillText("z", cx + 62, 46);
-      g.font = font(15, 700);
-      g.fillText("z", cx + 80, 30);
+      g.roundRect(cx - 58, y, 116, face === "focus" ? 10 : 16, 8);
+      g.fill();
     }
     g.shadowBlur = 0;
     r.face.tex.needsUpdate = true;
   };
 
   const makeRobot = (member: CrewMember, idx: number, id: string): Robot => {
-    const colorHex = ROBOT_COLORS[idx % ROBOT_COLORS.length];
-    const paint = track(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.25, metalness: 0.15 }));
+    const colorHex = TAG_COLORS[idx % TAG_COLORS.length];
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
 
-    // stubby legs and round feet
+    // articulated legs: the walk cycle still lifts and swings each foot group
     const feet: THREE.Object3D[] = [];
     for (const s of [-1, 1]) {
       const foot = new THREE.Group();
-      foot.position.set(s * 0.16, 0, 0);
+      foot.position.set(s * 0.11, 0, 0);
       root.add(foot);
-      part(legGeo, joint, foot, 0, 0.17, 0);
-      const shoe = part(sphere, white, foot, 0, 0.06, 0.04);
-      shoe.scale.set(0.12, 0.075, 0.16);
+      const thigh = part(thighGeo, silver, foot, 0, 0.52, 0);
+      thigh.rotation.x = 0.04;
+      part(padGeo, joint, foot, 0, 0.34, 0).scale.set(0.85, 0.7, 0.85);
+      part(shinGeo, white, foot, 0, 0.2, 0.01);
+      const boot = part(bootGeo, silver, foot, 0, 0.04, 0.04);
+      boot.castShadow = true;
+      part(bootGeo, lilac, foot, 0, 0.07, 0.02).scale.set(0.7, 0.25, 0.35);
       feet.push(foot);
     }
 
-    // the round body
-    const shell = new THREE.Group();
-    shell.position.y = 0.66;
-    body.add(shell);
-    const ball = part(sphere, paint, shell);
-    ball.scale.setScalar(0.42);
-    const band = part(bandGeo, joint, shell);
-    band.rotation.x = Math.PI / 2;
-    band.scale.setScalar(0.415);
-    band.position.y = -0.1;
+    // pelvis, torso, chest light
+    const hips = part(sphere, joint, body, 0, 0.78, 0);
+    hips.scale.set(0.2, 0.1, 0.14);
+    const torso = part(torsoGeo, white, body, 0, 1.08, 0);
+    torso.scale.set(1.05, 1, 0.85);
+    const chest = part(sphere, lilac, body, 0, 1.12, 0.16);
+    chest.scale.set(0.07, 0.07, 0.03);
+    const bulb = track(new THREE.MeshBasicMaterial({ color: C.cyan, toneMapped: false }));
+    const core = part(sphere, bulb, body, 0, 1.12, 0.18);
+    core.scale.set(0.035, 0.035, 0.02);
+
+    // helmet and dark visor
+    const head = new THREE.Group();
+    head.position.y = 1.48;
+    body.add(head);
+    part(headGeo, white, head);
     const [fc, fg] = makeCanvas(256, 128);
     const faceTex = canvasTex(fc);
     const faceMesh = new THREE.Mesh(faceGeo, track(new THREE.MeshBasicMaterial({ map: faceTex, toneMapped: false })));
-    faceMesh.scale.setScalar(0.42);
-    faceMesh.position.y = 0.02;
-    shell.add(faceMesh);
-    // a little light on the back so you can tell which way it's walking
-    const bulb = track(new THREE.MeshBasicMaterial({ color: C.cyan, toneMapped: false }));
-    const back = part(sphere, bulb, shell, 0, 0.05, -0.41);
-    back.scale.set(0.05, 0.05, 0.02);
+    faceMesh.scale.setScalar(0.23);
+    head.add(faceMesh);
+    const visorRim = part(track(new THREE.TorusGeometry(0.145, 0.012, 8, 24, Math.PI)), visorShell, head);
+    visorRim.rotation.set(Math.PI / 2, 0, Math.PI);
+    visorRim.position.set(0, 0.01, 0.08);
+    for (const s of [-1, 1]) {
+      const ear = part(sphere, lilac, head, s * 0.18, 0.01, 0);
+      ear.scale.set(0.035, 0.07, 0.07);
+    }
 
-    // stubby arms with round mitts, pivoting at the shoulder
+    // arms pivot at the shoulder, same as the old crew
     const arm = (s: number) => {
       const g = new THREE.Group();
-      g.position.set(s * 0.41, 0.72, 0);
+      g.position.set(s * 0.28, 1.22, 0);
       body.add(g);
-      part(armGeo, paint, g, 0, -0.14, 0);
-      const mitt = part(sphere, white, g, 0, -0.29, 0);
-      mitt.scale.setScalar(0.09);
+      part(padGeo, silver, g, 0, 0, 0).scale.set(1.15, 0.9, 1);
+      part(limbGeo, white, g, 0, -0.22, 0);
+      part(padGeo, joint, g, 0, -0.4, 0).scale.setScalar(0.7);
+      part(limbGeo, silver, g, 0, -0.56, 0.01).scale.set(0.9, 0.85, 0.9);
+      const hand = part(sphere, white, g, 0, -0.74, 0.02);
+      hand.scale.set(0.055, 0.07, 0.05);
       return g;
     };
     const armL = arm(1);
     const armR = arm(-1);
 
-    // a springy antenna with a glowing bulb
+    // hidden sensor so the existing idle wobble still has a target
     const antenna = new THREE.Group();
-    antenna.position.y = 1.06;
+    antenna.position.y = 1.68;
+    antenna.visible = false;
     body.add(antenna);
-    part(stalkGeo, joint, antenna, 0, 0.12, 0);
-    const tip = part(sphere, bulb, antenna, 0, 0.27, 0);
-    tip.scale.setScalar(0.055);
-
-    // a bit of personality: some wear a headset, some a propeller cap
-    let prop: THREE.Object3D | undefined;
-    if (idx % 4 === 0) {
-      const arc = part(track(new THREE.TorusGeometry(0.4, 0.025, 8, 32, Math.PI)), joint, shell);
-      arc.position.y = 0.02;
-      for (const s of [-1, 1]) {
-        const cup = part(sphere, joint, shell, s * 0.41, 0.02, 0);
-        cup.scale.set(0.05, 0.1, 0.1);
-      }
-      const micArm = part(track(new THREE.CylinderGeometry(0.01, 0.01, 0.3, 6)), joint, shell, 0.36, -0.1, 0.16);
-      micArm.rotation.set(0.9, 0, 0.6);
-    } else if (idx % 4 === 2) {
-      const cap = part(sphere, paint, body, 0, 1.02, 0);
-      cap.scale.set(0.2, 0.09, 0.2);
-      const hub = part(sphere, white, body, 0, 1.12, 0);
-      hub.scale.setScalar(0.035);
-      prop = new THREE.Group();
-      prop.position.y = 1.13;
-      body.add(prop);
-      part(bladeGeo, white, prop);
-      part(bladeGeo, white, prop).rotation.y = Math.PI / 2;
-      antenna.visible = false;
-    }
 
     root.scale.setScalar(ROBOT_SCALE);
     scene.add(root);
 
     let tag: THREE.Sprite | undefined;
     if (member.name) {
-      tag = pill(member.name, colorHex, 17, ROBOT_SCALE);
-      tag.position.set(0, 1.62, 0);
+      tag = pill(member.name, colorHex, 16, ROBOT_SCALE);
+      tag.position.set(0, 2.12, 0);
       root.add(tag);
     }
     const r: Robot = {
@@ -790,7 +800,6 @@ export function createComputerRoom(
       armR,
       antenna,
       bulb,
-      prop,
       face: { g: fg, tex: faceTex, drawn: "" },
       color: new THREE.Color(colorHex),
       tag,
@@ -860,24 +869,36 @@ export function createComputerRoom(
   const damp = (v: number, target: number, dt: number, k = 10) => v + (target - v) * Math.min(1, dt * k);
 
   /* ---------- the drone ---------- */
-  const visorMat = track(new THREE.MeshStandardMaterial({ color: 0x04060d, roughness: 0.08, metalness: 0.9 }));
+  const visorMat = track(new THREE.MeshStandardMaterial({ color: 0x0a0e18, roughness: 0.1, metalness: 0.9 }));
   const drone = new THREE.Group();
   scene.add(drone);
-  part(sphere, white, drone).scale.setScalar(0.26);
-  part(sphere, joint, drone, 0, -0.02, 0).scale.set(0.27, 0.05, 0.27);
-  const lensRing = new THREE.Mesh(track(new THREE.CircleGeometry(0.15, 28)), visorMat);
-  lensRing.position.z = 0.252;
+  part(sphere, white, drone).scale.setScalar(0.28);
+  part(sphere, silver, drone, 0, 0.02, 0).scale.set(0.29, 0.12, 0.29);
+  const lensRing = new THREE.Mesh(track(new THREE.CircleGeometry(0.13, 28)), visorMat);
+  lensRing.position.z = 0.26;
   drone.add(lensRing);
-  const lens = new THREE.Mesh(track(new THREE.CircleGeometry(0.075, 24)), glow(C.cyan));
-  lens.position.z = 0.256;
+  const lens = new THREE.Mesh(track(new THREE.CircleGeometry(0.07, 24)), glow(C.cyan));
+  lens.position.z = 0.265;
   drone.add(lens);
   for (const s of [-1, 1]) {
-    addBox(white, 0.18, 0.04, 0.12, s * 0.33, 0, 0, drone).castShadow = true;
-    addBox(glow(C.cyan), 0.03, 0.045, 0.125, s * 0.42, 0, 0, drone);
+    const pod = part(sphere, silver, drone, s * 0.3, 0, 0);
+    pod.scale.set(0.1, 0.1, 0.12);
+    const eye = part(sphere, glow(C.cyan), drone, s * 0.38, 0, 0.02);
+    eye.scale.setScalar(0.035);
   }
-  const thruster = glowSprite(radial("rgba(60,242,255,0.9)"), 0.45, 0.9);
-  thruster.position.y = -0.3;
+  const thruster = glowSprite(radial("rgba(90,210,255,0.9)"), 0.5, 0.9);
+  thruster.position.y = -0.32;
   drone.add(thruster);
+  for (const [x, z] of [
+    [-0.12, -0.1],
+    [0.12, -0.1],
+    [-0.12, 0.1],
+    [0.12, 0.1],
+  ] as const) {
+    const jet = glowSprite(radial("rgba(120,210,255,0.85)"), 0.22, 0.7);
+    jet.position.set(x, -0.26, z);
+    drone.add(jet);
+  }
   const coneMat = track(
     new THREE.MeshBasicMaterial({
       color: C.cyan,
@@ -1128,7 +1149,7 @@ export function createComputerRoom(
     world.rotation.y += dt * 0.025;
     starLayers[0].opacity = 0.75 + Math.sin(clock * 1.3) * 0.2;
     starLayers[1].opacity = 0.75 + Math.sin(clock * 0.9 + 2) * 0.2;
-    for (const [i, h] of holos.entries()) h.mesh.position.y = 2.35 + Math.sin(clock * 1.1 + i * 1.7) * 0.05;
+    for (const [i, h] of holos.entries()) h.mesh.position.y = 2.55 + Math.sin(clock * 1.1 + i * 1.7) * 0.05;
     for (const [i, m] of pads.entries()) m.opacity = 0.35 + Math.sin(clock * 2 + i) * 0.2;
     holoTimer += dt;
     if (holoTimer > 0.15) {
